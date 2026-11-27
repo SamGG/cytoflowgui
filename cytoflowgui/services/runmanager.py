@@ -18,6 +18,16 @@ PARAMS_FILE, LOG_FILE = "run_parameters.json", "console.log"
 HELPERS_DIR = Path(__file__).resolve().parents[1] / "rhelpers"      # helpers.R, footer.Rmd
 
 
+def _posix(value):
+    """A path (or a list of paths) with '/' as separator, whatever the system. The JSON read by R then
+    holds the same paths everywhere, with no escaped backslash; R and Windows accept '/'."""
+    if isinstance(value, str):
+        return Path(value).as_posix() if value.strip() else value
+    if isinstance(value, (list, tuple)):
+        return [_posix(v) for v in value]
+    return value
+
+
 class RunError(Exception):
     pass
 
@@ -97,11 +107,15 @@ class RunManager(QObject):
         d = reg.step_dir(step)
         try:
             cfg = dict(params)
+            for spec in manifest.inputs:     # the paths the plugin declared are written with '/'
+                if spec.param in cfg:
+                    cfg[spec.param] = _posix(cfg[spec.param])
             cfg.update(                      # what the plugin's parameters are completed with
                 api_version=API_VERSION, plugin_id=manifest.id, plugin_version=manifest.version,
                 step_id=step.id, label=step.label, comment=step.comment,
-                workspace_dir=str(reg.ws.root), step_dir=str(d),
-                data_dir=str(d / "data"), reports_dir=str(d / "reports"), helpers_dir=str(HELPERS_DIR),
+                workspace_dir=_posix(str(reg.ws.root)), step_dir=_posix(str(d)),
+                data_dir=_posix(str(d / "data")), reports_dir=_posix(str(d / "reports")),
+                helpers_dir=_posix(str(HELPERS_DIR)),
                 input_step_ids=parents,
                 input_steps={r.param: r.step for r in refs})
             pfile = d / PARAMS_FILE

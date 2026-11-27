@@ -8,6 +8,7 @@ the R pre-flight check, the process, the console log and the registry updates.
 Step context added by the core to the JSON read by the Rmd:
   step_id, label, comment, workspace_dir, step_dir, data_dir, reports_dir, helpers_dir,
   input_step_ids, input_steps, api_version, plugin_id, plugin_version.
+Those folders and the parameters declared in [[inputs]] are written with '/' as separator, on every system.
 The Rmd writes FCS/RDS to continue the analysis in data_dir and end products (XLSX, text) in
 reports_dir, creating them when needed. Plugins no longer choose an output folder.
 helpers_dir holds the R helpers shared by the scripts: helpers.R (to source) and footer.Rmd (a

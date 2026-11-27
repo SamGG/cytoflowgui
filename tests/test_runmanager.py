@@ -87,8 +87,8 @@ def test_successful_step(setup):
     assert f"hello from {s.id}" in "".join(outputs[s.id])
     cfg = json.loads((d / "run_parameters.json").read_text(encoding="utf-8"))
     assert cfg["step_id"] == s.id and cfg["api_version"] == API_VERSION and cfg["mode"] == "ok"
-    assert cfg["step_dir"] == str(d) and cfg["data_dir"] == str(d / "data")
-    assert cfg["workspace_dir"] == str(rm.registry.ws.root) and cfg["input_step_ids"] == []
+    assert cfg["step_dir"] == d.as_posix() and cfg["data_dir"] == (d / "data").as_posix()
+    assert cfg["workspace_dir"] == rm.registry.ws.root.as_posix() and cfg["input_step_ids"] == []
     assert (Path(cfg["helpers_dir"]) / "helpers.R").is_file() and (Path(cfg["helpers_dir"]) / "footer.Rmd").is_file()
     rm.flush_now()
     row = dict(zip(steps.COLUMNS, rm.registry.ws.registry_path.read_text("utf-8-sig").splitlines()[1].split("\t")))

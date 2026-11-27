@@ -54,7 +54,10 @@ source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
 ```
 
 `cfg` holds your parameters plus the step context: `step_id`, `label`, `comment`, `step_dir`, `data_dir`,
-`reports_dir`, `workspace_dir`, `helpers_dir`, `input_steps`, `plugin_id`, `plugin_version`.
+`reports_dir`, `workspace_dir`, `helpers_dir`, `input_steps`, `plugin_id`, `plugin_version`. The folders and
+the parameters declared in `[[inputs]]` are paths written with `/` on every system, so they can be stored or
+shown as they are. Paths that R builds itself (`normalizePath()`, `list.files()`) should be written with `/`
+too: `normalizePath(x, winslash = "/")`.
 
 - Write data that later steps continue from (FCS, RDS) to `cfg$data_dir`, and end products (XLSX, text) to
   `cfg$reports_dir`. Create the folder first. Build paths with `file.path()`; never hardcode them.
