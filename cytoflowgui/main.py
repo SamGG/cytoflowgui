@@ -16,7 +16,7 @@ from .plugin_dialog import create_plugin_flow
 from .registry import discover, load_tool
 from .run_ui import RunLogDialog
 from .services.runmanager import RunManager
-from .services.settings import data_dir, plugins_dir, settings
+from .services.settings import data_dir, keep_script, plugins_dir, set_keep_script, settings
 from .services.steps import Step
 from .services.updater import UpdateResult, schedule_app_update
 from .services.workspace import Workspace, clear_recent, recent_workspaces
@@ -40,6 +40,7 @@ class MainWindow(QMainWindow):
         self.workspace: Workspace | None = None
         self._tool_name: str | None = None
         self.runs = RunManager(self)
+        self.runs.keep_script = keep_script()
         self.ctx = ToolContext(lambda: self.workspace, self.runs)
         self._logs: dict[str, RunLogDialog] = {}
         self.runs.run_started.connect(self._on_run_started)
@@ -368,6 +369,21 @@ class MainWindow(QMainWindow):
             a.setMenuRole(QAction.MenuRole.NoRole)
             a.triggered.connect(slot)
             menu.addAction(a)
+        menu.addSeparator()
+        menu.setToolTipsVisible(True)
+        self.keep_script_act = QAction("Keep a knit-ready script in each step", self)
+        self.keep_script_act.setMenuRole(QAction.MenuRole.NoRole)
+        self.keep_script_act.setCheckable(True)
+        self.keep_script_act.setChecked(self.runs.keep_script)
+        self.keep_script_act.setToolTip(
+            "Copy the script of the tool into the step folder, with its parameter file set,\n"
+            "to knit it or run it chunk by chunk in RStudio. Applies to the next runs.")
+        self.keep_script_act.toggled.connect(self._toggle_keep_script)
+        menu.addAction(self.keep_script_act)
+
+    def _toggle_keep_script(self, on: bool):
+        self.runs.keep_script = on
+        set_keep_script(on)
 
     def create_plugin(self):
         folder = create_plugin_flow(self)

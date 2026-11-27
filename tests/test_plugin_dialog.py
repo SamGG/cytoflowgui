@@ -58,9 +58,24 @@ def test_plugins_submenu_in_the_help_menu(app):
     assert [a.text() for a in w.menuBar().actions()] == ["&Workspace", "&Tools", "?"]
     help_menu = w.menuBar().actions()[-1].menu()
     plugins = next(a for a in help_menu.actions() if a.text() == "Plugins").menu()
-    assert [a.text() for a in plugins.actions()] == ["Reload plugins", "Open plugins folder", "Create a plugin…"]
+    assert [a.text() for a in plugins.actions() if not a.isSeparator()] == [
+        "Reload plugins", "Open plugins folder", "Create a plugin…", "Keep a knit-ready script in each step"]
     assert [a.text() for a in help_menu.actions()] == [
         "Check for updates…", "Check setup…", "Preferences…", "Plugins", "About"]
+
+
+def test_keep_script_checkbox_is_remembered(app):
+    from cytoflowgui.main import MainWindow
+    from cytoflowgui.services.settings import keep_script
+    w = MainWindow(startup=False)
+    assert w.keep_script_act.isCheckable() and not w.keep_script_act.isChecked()
+    assert w.runs.keep_script is False and keep_script() is False
+    w.keep_script_act.setChecked(True)
+    assert w.runs.keep_script is True and keep_script() is True
+    again = MainWindow(startup=False)                     # next session: still on
+    assert again.keep_script_act.isChecked() and again.runs.keep_script is True
+    again.keep_script_act.setChecked(False)
+    assert again.runs.keep_script is False and keep_script() is False
 
 
 def test_created_plugin_appears_in_the_tools_menu(app, monkeypatch):

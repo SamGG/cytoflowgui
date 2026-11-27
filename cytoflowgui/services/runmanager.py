@@ -3,6 +3,7 @@ step and the registry updates (once at Run, once at the end, whatever happens in
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -28,6 +29,26 @@ def _posix(value):
     return value
 
 
+_FRONT_MATTER = re.compile(r"\A(---[ \t]*\r?\n)(.*?)(\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z))", re.S)
+_PARAMS_FILE_LINE = re.compile(r"^([ \t]+)params_file[ \t]*:.*$", re.M)
+
+
+def knit_ready_script(rmd_text: str, params_file: str) -> str | None:
+    """The script with the `params_file` of its YAML header set to the given file, so that it can be
+    knitted (or run chunk by chunk in RStudio) as it is. The line count is unchanged, so the line numbers
+    of an error stay the ones of the plugin script. None when the header has no `params_file`."""
+    m = _FRONT_MATTER.match(rmd_text)
+    if not m:
+        return None
+    value = json.dumps(params_file, ensure_ascii=False)
+    header, n = _PARAMS_FILE_LINE.subn(
+        lambda p: f"{p.group(1)}params_file: {value}   # set by cytoflowgui: the parameters of this step",
+        m.group(2), count=1)
+    if not n:
+        return None
+    return m.group(1) + header + m.group(3) + rmd_text[m.end():]
+
+
 class RunError(Exception):
     pass
 
@@ -48,6 +69,7 @@ class RunManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.registry: StepRegistry | None = None
+        self.keep_script = False         # put a knit-ready copy of the script in each step folder
         self._runs: dict[str, _ActiveRun] = {}
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -126,6 +148,9 @@ class RunManager(QObject):
             self._schedule_flush()
             raise RunError(f"Cannot prepare the step: {e}") from e
 
+        if self.keep_script:
+            self._write_script_copy(manifest, d, pfile, log)
+
         runner = RScriptRunner(self)
         run = _ActiveRun(step, runner, log)
         runner.output.connect(lambda text, sid=step.id: self._on_output(sid, text))
@@ -137,6 +162,20 @@ class RunManager(QObject):
         runner.start(rscript, str((manifest.dir / manifest.rmd).resolve()), str(pfile.resolve()),
                      str(d.resolve()), f"{manifest.id}_report.html")
         return step
+
+    @staticmethod
+    def _write_script_copy(manifest: Manifest, step_dir: Path, pfile: Path, log) -> None:
+        """<step>/<plugin id>.Rmd: the script of the plugin, ready to knit. Never stops the run."""
+        try:
+            text = (manifest.dir / manifest.rmd).read_text(encoding="utf-8")
+            ready = knit_ready_script(text, _posix(str(pfile.resolve())))
+            if ready is None:
+                log.write(f"[cytoflowgui] no params_file in the header of {manifest.rmd}: "
+                          "no knit-ready script kept\n")
+                return
+            (step_dir / f"{manifest.id}.Rmd").write_text(ready, encoding="utf-8", newline="")
+        except (OSError, UnicodeDecodeError) as e:
+            log.write(f"[cytoflowgui] cannot keep a knit-ready script: {e}\n")
 
     # ---- during and after
     def _on_output(self, sid: str, text: str) -> None:

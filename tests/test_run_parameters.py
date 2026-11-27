@@ -87,3 +87,57 @@ def test_context_folders_have_no_backslash_and_exist_for_the_script(started):
     assert cfg["fcs_dir"] == "" and cfg["maps"] is None             # empty values stay as they are
     assert (Path(cfg["helpers_dir"]) / "helpers.R").is_file()
     assert Path(cfg["step_dir"]).is_dir()
+
+
+# ---- the knit-ready copy of the script ---------------------------------------------------------
+from cytoflowgui.services.runmanager import knit_ready_script
+
+HEADER = '---\ntitle: "T"\nparams:\n  params_file: ""\n---\n\n```{r}\ncfg <- jsonlite::read_json(params$params_file)\n```\n'
+
+
+def test_params_file_is_set_in_the_header_only():
+    out = knit_ready_script(HEADER, "C:/ws/step/run_parameters.json")
+    lines, original = out.split("\n"), HEADER.split("\n")
+    assert len(lines) == len(original)                               # same line numbers as the plugin script
+    assert lines[3].startswith('  params_file: "C:/ws/step/run_parameters.json"')
+    assert [l for i, l in enumerate(lines) if i != 3] == [l for i, l in enumerate(original) if i != 3]
+    assert "params$params_file" in out                               # the code is untouched
+
+
+def test_header_without_params_file_gives_none():
+    assert knit_ready_script('---\ntitle: "T"\n---\n\ntext\n', "x.json") is None
+    assert knit_ready_script("no header\n", "x.json") is None
+    assert knit_ready_script('---\nparams_file: ""\n---\n', "x.json") is None    # not under params:
+
+
+def test_crlf_and_quotes():
+    out = knit_ready_script(HEADER.replace("\n", "\r\n"), 'a "b"/run.json')
+    assert '  params_file: "a \\"b\\"/run.json"' in out and out.count("\r\n") == HEADER.count("\n")
+
+
+def test_no_copy_by_default(started):
+    rm, manifest = started
+    step = rm.start("Rscript", manifest, {"fcs_dir": "", "maps": None})
+    assert not (rm.registry.step_dir(step) / "demo.Rmd").exists()
+
+
+def test_copy_is_ready_to_knit(started):
+    rm, manifest = started
+    (manifest.dir / manifest.rmd).write_text(HEADER, encoding="utf-8")
+    rm.keep_script = True
+    step = rm.start("Rscript", manifest, {"fcs_dir": "", "maps": None})
+    d = rm.registry.step_dir(step)
+    copy = (d / "demo.Rmd").read_text(encoding="utf-8")
+    assert f'params_file: "{(d / "run_parameters.json").resolve().as_posix()}"' in copy
+    assert Path(copy.split('params_file: "')[1].split('"')[0]).is_file()      # it leads to the JSON of the step
+    assert (manifest.dir / manifest.rmd).read_text(encoding="utf-8") == HEADER   # the plugin's script is untouched
+
+
+def test_copy_never_stops_the_run(started):
+    rm, manifest = started
+    (manifest.dir / manifest.rmd).write_text("no header\n", encoding="utf-8")       # nothing to set
+    rm.keep_script = True
+    step = rm.start("Rscript", manifest, {"fcs_dir": "", "maps": None})
+    d = rm.registry.step_dir(step)
+    assert not (d / "demo.Rmd").exists() and FakeRunner.started_with       # the run did start
+    assert "no knit-ready script kept" in (d / "console.log").read_text(encoding="utf-8")

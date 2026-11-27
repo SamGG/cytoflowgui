@@ -26,3 +26,17 @@ def plugins_dir() -> Path:
 
 def settings() -> QSettings:
     return QSettings(str(data_dir() / "cytoflowgui.ini"), QSettings.Format.IniFormat)
+
+
+KEEP_SCRIPT_KEY = "run/keep_script"
+
+
+def keep_script() -> bool:
+    """Whether each step gets a copy of the script, ready to be knitted (? > Plugins). Off by default."""
+    return str(settings().value(KEEP_SCRIPT_KEY, "false")).lower() in ("1", "true")
+
+
+def set_keep_script(value: bool) -> None:
+    s = settings()
+    s.setValue(KEEP_SCRIPT_KEY, bool(value))
+    s.sync()

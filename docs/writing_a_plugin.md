@@ -78,8 +78,14 @@ The text of the Help button: what each field means, and what the step writes.
 Each run creates a step folder in the workspace with `run_parameters.json`, `console.log` (everything the
 script wrote), `<id>_report.html` and `session_info.txt`.
 
-To debug step by step in RStudio, open the plugin's `script.Rmd`, set the working folder to the step folder,
-and run in the console `params <- list(params_file = "run_parameters.json")`. Then run the chunks in order.
+To debug step by step in RStudio, tick **? > Plugins > Keep a knit-ready script in each step**, then run the
+tool. The step folder then also holds `<id>.Rmd`: a copy of the script whose `params_file` is already the
+`run_parameters.json` of that step. Open it in RStudio and knit it, or run the chunks one by one. The option
+is remembered and applies to the next runs; the copy has the same line numbers as the plugin script, so an
+error line can be looked up in either.
+
+Without the option, open the plugin's `script.Rmd`, set the working folder to the step folder, and run in the
+console `params <- list(params_file = "run_parameters.json")`. Then run the chunks in order.
 
 ## Publishing
 
