@@ -11,6 +11,9 @@ Step context added by the core to the JSON read by the Rmd:
 Those folders and the parameters declared in [[inputs]] are written with '/' as separator, on every system.
 The Rmd writes FCS/RDS to continue the analysis in data_dir and end products (XLSX, text) in
 reports_dir, creating them when needed. Plugins no longer choose an output folder.
+self.drafts (None without a workspace) keeps copies of a file that the user edits by hand before a step
+uses it, in the hidden folder of the workspace and not in a step: see services/drafts.py. A file of a draft
+passed as an input parameter is recorded like any input inside the workspace, so Re-run finds it again.
 helpers_dir holds the R helpers shared by the scripts: helpers.R (to source) and footer.Rmd (a
 child document); see the Rmd contract in CLAUDE.md. Version 3 requires the scripts to use them.
 """
@@ -28,6 +31,7 @@ from PySide6.QtWidgets import (
 from . import API_VERSION
 from .manifest import Manifest
 from .services import stepid
+from .services.drafts import Draft, DraftError, Drafts
 from .input_ui import InputPicker
 from .services import lineage
 from .services.rinfo import find_rscript
@@ -37,7 +41,7 @@ from .services.settings import settings
 from .services.workspace import Workspace
 from .widgets import HelpDialog
 
-__all__ = ["ToolPlugin", "ToolContext", "API_VERSION"]
+__all__ = ["ToolPlugin", "ToolContext", "API_VERSION", "Draft", "DraftError", "Drafts"]
 
 
 class ToolContext:
@@ -137,6 +141,13 @@ class ToolPlugin(QWidget):
         picker = InputPicker(self.ctx, spec, filter_, start_dir, self)
         self._pickers[param] = picker
         return picker
+
+    @property
+    def drafts(self) -> Drafts | None:
+        """The drafts of this plugin in the active workspace: copies of a file that the user edits by
+        hand before a step uses it, kept outside the steps. None when no workspace is open."""
+        ws = self.ctx.workspace if self.ctx else None
+        return Drafts(ws, self.manifest.id) if ws else None
 
     @property
     def supports_rerun(self) -> bool:

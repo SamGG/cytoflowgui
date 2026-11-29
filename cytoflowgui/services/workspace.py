@@ -110,6 +110,10 @@ class Workspace:
     def registry_path(self) -> Path:
         return self.root / REGISTRY_FILE
 
+    def drafts_dir(self, plugin_id: str) -> Path:
+        """Where the drafts of a plugin are kept (see services/drafts.py); not created here."""
+        return self.marker_dir / "drafts" / plugin_id
+
     # ---- identity
     @staticmethod
     def is_workspace(path: str | Path) -> bool:

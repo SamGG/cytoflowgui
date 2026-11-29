@@ -87,6 +87,27 @@ error line can be looked up in either.
 Without the option, open the plugin's `script.Rmd`, set the working folder to the step folder, and run in the
 console `params <- list(params_file = "run_parameters.json")`. Then run the chunks in order.
 
+## Drafts: a file the user edits by hand
+
+A step never modifies the output of another step. When the user must edit a file before a step uses it (the
+metadata of a flowBunch, a mapping table), the plugin keeps a copy of it in a **draft**, in the hidden folder of
+the workspace, not in a step. `self.drafts` is `None` without a workspace, else:
+
+```python
+key = Drafts.source_key(step_id, folder)           # the step that produced the original, else the folder name
+draft = self.drafts.create(key, "draft1", original_file, step_id)   # copy; raises DraftError (name, read-only, ...)
+self.drafts.list(key)                              # [Draft], several per origin
+self.drafts.restart(draft)                         # copy the original again, the edited copy goes to backup/
+self.drafts.delete(draft)
+self.drafts.source_changed(draft)                  # the original changed since the copy
+self.drafts.users(draft, self.ctx.registry)        # ids of the steps that used it
+```
+
+`draft.path` is the copy to open (for instance with `QDesktopServices.openUrl`). Pass it to the script as an
+ordinary input declared in `[[inputs]]` (`lineage = false`): it is recorded as an input inside the workspace, so
+Re-run finds it again. `flowbunch_validate` is a complete example (drop-down of drafts, New draft, Open,
+Restart, Delete).
+
 ## Publishing
 
 A plugin you want to share goes to the plugins repository (`plugins/<id>/`). Before that, remove
