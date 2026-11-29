@@ -6,7 +6,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton
 
@@ -54,7 +54,11 @@ class MainWindow(QMainWindow):
         self.steps_panel.use_as_input.connect(self._use_step_as_input)
         self.steps_panel.rerun_requested.connect(self._rerun_step)
         self.runs.reconciled.connect(self._on_reconciled)
+        self._panel_placed = False                 # the panel was given its window since it was last shown
+        self._placing = False
         self.steps_panel.visibilityChanged.connect(self._remember_panel)
+        self.steps_panel.topLevelChanged.connect(
+            lambda floating: settings().setValue("ui/steps_panel_floating", "1" if floating else "0"))
         QApplication.instance().aboutToQuit.connect(self._shutdown)
 
         self.update_btn = QPushButton()
@@ -77,14 +81,14 @@ class MainWindow(QMainWindow):
         ws_menu.addAction("Open workspace…", self.open_workspace)
         self.recent_menu = ws_menu.addMenu("Recent workspaces")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        self.close_act = ws_menu.addAction("Close workspace", self.close_workspace)
+        self.show_act = ws_menu.addAction("Show in file manager", self.show_workspace_folder)
         ws_menu.addSeparator()
         ws_menu.addSeparator()
         self.panel_act = self.steps_panel.toggleViewAction()
         self.panel_act.setText("Steps panel")
         ws_menu.addAction(self.panel_act)
-        self.repair_act = ws_menu.addAction("Repair registry…", self.repair_registry)
-        self.close_act = ws_menu.addAction("Close workspace", self.close_workspace)
-        self.show_act = ws_menu.addAction("Show in file manager", self.show_workspace_folder)
+        self.repair_act = ws_menu.addAction("Repair steps registry…", self.repair_registry)
 
         self.tools_menu = self.menuBar().addMenu("&Tools")
         self.tools_menu.setToolTipsVisible(True)
@@ -147,12 +151,58 @@ class MainWindow(QMainWindow):
 
     def _shutdown(self):
         """Application exit: cancel the running steps, close the books, release the workspace."""
+        self._save_panel_geometry()
         self.runs.shutdown()
         self._release_workspace()
 
     def _remember_panel(self, visible: bool):
-        if self.workspace:                         # hidden because there is no workspace: not a choice
+        if self._placing:                          # moving the panel hides and shows it again: no choice
+            return
+        if self.workspace:                       # hidden because there is no workspace: not a choice
             settings().setValue("ui/steps_panel", "1" if visible else "0")
+        if visible and not self._panel_placed:
+            self._panel_placed = True
+            self._place_panel()
+        elif not visible and self._panel_placed:
+            self._save_panel_geometry()
+            self._panel_placed = False
+
+    def _place_panel(self) -> None:
+        """The steps panel opens as its own window, detached from the main window, where and as large as
+        it was last time. Docking it back (double-click on its title) is remembered."""
+        s, panel = settings(), self.steps_panel
+        if str(s.value("ui/steps_panel_floating", "1")) == "0":
+            return
+        self._placing = True
+        try:
+            panel.setFloating(True)
+            rect = self._saved_panel_rect(s.value("ui/steps_panel_rect"))
+            if rect is not None:
+                panel.setGeometry(rect)
+            else:
+                main = self.frameGeometry()
+                panel.resize(520, max(400, min(720, main.height() - 120)))
+                panel.move(main.right() - panel.width() - 24, main.top() + 90)
+        finally:
+            self._placing = False
+
+    @staticmethod
+    def _saved_panel_rect(text) -> QRect | None:
+        """The remembered "x,y,width,height", if it is still on a screen (a monitor may be gone)."""
+        try:
+            x, y, w, h = (int(v) for v in str(text).split(","))
+        except ValueError:
+            return None
+        rect = QRect(x, y, w, h)
+        on_screen = any(s.availableGeometry().intersected(rect).width() >= 100 and
+                        s.availableGeometry().intersected(rect).height() >= 60
+                        for s in QApplication.screens())
+        return rect if w > 0 and h > 0 and on_screen else None
+
+    def _save_panel_geometry(self) -> None:
+        if self._panel_placed and self.steps_panel.isFloating():
+            g = self.steps_panel.geometry()
+            settings().setValue("ui/steps_panel_rect", f"{g.x()},{g.y()},{g.width()},{g.height()}")
 
     def _on_reconciled(self, report: dict):
         n, m = len(report["interrupted"]), len(report["missing"])
