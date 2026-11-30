@@ -15,5 +15,5 @@ def test_shipped_plugins_are_valid_for_this_version():
     for folder in folders:
         m = read_manifest(folder)
         assert m.error is None, f"{folder.name}: {m.error}"
-        if m.id == "split_fcs":
+        if m.id == "fcs_split":
             assert [i.param for i in m.inputs] == ["fcs_file", "file_map_file", "cluster_map_file"]
