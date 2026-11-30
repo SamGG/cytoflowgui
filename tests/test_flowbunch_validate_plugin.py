@@ -220,3 +220,15 @@ def test_the_required_checks_of_the_form_reach_the_design_check(tool, tmp_path):
     p = tool.collect_parameters()
     assert {k: p[k] for k in required} == {
         "require_batch": True, "require_condition": True, "require_ref_file": False, "require_ref_batch": False}
+
+
+def test_the_script_protects_file_no():
+    """The numbers of the files may not change, and the column is checked like the loaders do."""
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert 'ch$column == "file_no"' in rmd and "fb_freeze_file_no(fb1" in rmd
+    assert 'c(design_cols, "file_no")' in rmd            # not reported again as an outside change
+
+
+def test_the_script_keeps_the_order_of_the_rows_given_by_the_user():
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert "match(fb0@pheno$file_name, fb1@pheno$file_name)" not in rmd
