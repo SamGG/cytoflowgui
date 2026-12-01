@@ -266,7 +266,8 @@ shiny::shinyApp(
   server = function(input, output, session) {},
   onStart = function() {
     # a visitor needs time to come: the app answers by itself a few seconds after it starts
-    later::later(function() cytoflow_finish(list(cofactors = list(CD3 = 150))), 8)
+    later::later(function() cytoflow_finish(list(cofactors = list(CD3 = 150),
+      table = data.frame(a = c(NA, 1), b = c(NA_real_, NA_real_)))), 8)
   }
 )
 '''
@@ -314,6 +315,8 @@ def test_a_real_app_end_to_end(qapp, tmp_path):
         assert (d / "data" / "cofactor.txt").read_text(encoding="utf-8").strip() == "150"
         answer_file = json.loads((d / "interactive_result.json").read_text(encoding="utf-8"))
         assert answer_file["status"] == "applied" and answer_file["result"]["cofactors"]["CD3"] == 150
+        # a missing value is written (null), also when a whole column is missing
+        assert answer_file["result"]["table"] == [{"a": None, "b": None}, {"a": 1, "b": None}]
         assert log.index("interactive stage") < log.index("render stage")
     finally:
         rm.shutdown()

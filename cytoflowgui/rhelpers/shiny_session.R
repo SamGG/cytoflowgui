@@ -78,7 +78,9 @@ cytoflow_finish <- function(result = list(), status = c("applied", "cancelled"))
     finished_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   )
   tmp <- paste0(path, ".tmp")
-  jsonlite::write_json(answer, tmp, auto_unbox = TRUE, null = "null",
+  # na = "null": a missing value is written, so that a column of a table that
+  # is all NA is still there when script.Rmd reads the answer
+  jsonlite::write_json(answer, tmp, auto_unbox = TRUE, null = "null", na = "null",
                        pretty = TRUE, digits = NA)
   if (file.exists(path)) file.remove(path)
   if (!file.rename(tmp, path)) stop("Cannot write ", path, call. = FALSE)
