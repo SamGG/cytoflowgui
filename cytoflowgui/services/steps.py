@@ -91,6 +91,7 @@ class Step:
     deleted_at: str = ""
     input_files: list[dict] = field(default_factory=list)   # what each input parameter pointed to
     params: dict = field(default_factory=dict)            # the plugin parameters, for a later re-run
+    stage: str = ""               # while running, for an interactive plugin: "interactive" then "render"
 
     def row(self) -> dict[str, str]:
         return {

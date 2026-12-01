@@ -46,6 +46,7 @@ class MainWindow(QMainWindow):
         self.runs.run_started.connect(self._on_run_started)
         self.runs.run_output.connect(lambda sid, text: self._logs[sid].append(text) if sid in self._logs else None)
         self.runs.run_finished.connect(self._on_run_finished)
+        self.runs.interactive_ready.connect(lambda sid, url: QDesktopServices.openUrl(QUrl(url)))
         self.runs.changed.connect(self._refresh_runs_button)
         self.runs.registry_state.connect(self._on_registry_state)
         self.steps_panel = StepsPanel(self.runs, self)

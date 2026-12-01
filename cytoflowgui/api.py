@@ -16,6 +16,8 @@ uses it, in the hidden folder of the workspace and not in a step: see services/d
 passed as an input parameter is recorded like any input inside the workspace, so Re-run finds it again.
 helpers_dir holds the R helpers shared by the scripts: helpers.R (to source) and footer.Rmd (a
 child document); see the Rmd contract in CLAUDE.md. Version 3 requires the scripts to use them.
+A plugin with `[interactive] app = "<folder>"` in plugin.toml first runs a Shiny app (stage 1) that writes its
+decisions to `interactive_result` (also in the JSON), then the script (stage 2): see docs/writing_a_plugin.md.
 """
 from __future__ import annotations
 

@@ -108,6 +108,52 @@ ordinary input declared in `[[inputs]]` (`lineage = false`): it is recorded as a
 Re-run finds it again. `flowbunch_validate` is a complete example (drop-down of drafts, New draft, Open,
 Restart, Delete).
 
+## Interactive plugins (a Shiny app)
+
+Most plugins only collect parameters, then run the script. A plugin that needs the user to look at the
+content of the FCS files (for instance to adjust the transformation of each channel) can add a Shiny app
+that runs **before** the script, in the same step. Declare it in `plugin.toml`:
+
+```toml
+[interactive]
+app = "app"          # folder of the plugin holding app.R (shiny is added to the required R packages)
+```
+
+The step has two stages, shown in the Steps panel:
+
+1. **interactive**: the core starts the app (`shiny::runApp`, this computer only, a free port), opens it in the
+   default web browser, and keeps the **Open editor** button of the Steps panel for later. The app only collects
+   decisions. When the user applies them, it writes `interactive_result.json` in the step folder and stops.
+2. **render**: the usual `script.Rmd`, with the usual contract. It reads the decisions in
+   `cfg$interactive_result` (the `result` member), writes the data and the report. It never depends on a browser,
+   so the decisions are the only thing that has to be kept to repeat the step.
+
+How a step ends: the answer says `applied` and R exits with 0: the render stage runs, and its exit code gives
+the status. The answer says `cancelled`, or there is none (the app stopped by itself, **Cancel step**): status
+`cancelled`, nothing is rendered. R exits with an error, or the app does not say it listens within 60 seconds:
+status `failed`.
+
+In `app.R`, use the helpers that the core provides (`rhelpers/shiny_session.R`, already loaded):
+
+```r
+ui <- cytoflow_protect_ui(shiny::fluidPage(...))      # answers only to the address given to the browser
+server <- function(input, output, session) {
+  cfg <- cytoflow_cfg()                               # run_parameters.json, as script.Rmd reads it
+  # ... read cfg$flowbunch_dir and show it ...
+  shiny::observeEvent(input$apply, cytoflow_finish(list(cofactors = ...)))
+  shiny::observeEvent(input$cancel, cytoflow_finish(status = "cancelled"))
+}
+shiny::shinyApp(ui, server)
+```
+
+`cytoflow_fail("message")` stops the step with an error (status `failed`, the message in the log) when the app
+cannot go on, for instance when its data cannot be opened. `flowbunch_transform` is a complete example.
+
+Rules: keep the app read-only (the script makes every output); do not stop the app when a browser session
+ends, since a reload of the page ends a session; write the result as plain JSON. A form (`gui.py`) is still
+needed: it collects what the app needs (which flowBunch, how many cells to show). Idea, not built: copy the
+`result` of a step as text and paste it into another step or another flowBunch.
+
 ## Publishing
 
 A plugin you want to share goes to the plugins repository (`plugins/<id>/`). Before that, remove

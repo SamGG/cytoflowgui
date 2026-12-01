@@ -90,6 +90,10 @@ class StepsPanel(QDockWidget):
         self.report_btn, self.data_btn = QPushButton("Report"), QPushButton("Data folder")
         self.reports_btn, self.folder_btn = QPushButton("Reports folder"), QPushButton("Step folder")
         self.cancel_btn = QPushButton("Cancel step")
+        self.editor_btn = QPushButton("Open editor")
+        self.editor_btn.setToolTip("Open the interactive editor of this step in the web browser again")
+        self.editor_btn.clicked.connect(self._open_editor)
+        self.editor_btn.setVisible(False)             # shown for a running interactive step only
         self.rerun_btn = QPushButton("Re-run…")
         self.rerun_btn.setToolTip("Open the tool with the parameters of this step, to change and run again")
         self.rerun_btn.clicked.connect(lambda: self._current and self.rerun_requested.emit(self._current))
@@ -99,7 +103,8 @@ class StepsPanel(QDockWidget):
         self.folder_btn.clicked.connect(lambda: self._open_rel("folder"))
         self.cancel_btn.clicked.connect(lambda: self._current and self.runs.cancel(self._current))
         buttons = QHBoxLayout()
-        for b in (self.report_btn, self.data_btn, self.reports_btn, self.folder_btn, self.rerun_btn, self.cancel_btn):
+        for b in (self.report_btn, self.data_btn, self.reports_btn, self.folder_btn, self.rerun_btn,
+                  self.editor_btn, self.cancel_btn):
             buttons.addWidget(b)
         detail = QWidget()
         dl = QVBoxLayout(detail)
@@ -129,6 +134,7 @@ class StepsPanel(QDockWidget):
             sig.connect(lambda *_: self.refresh())
         runs.changed.connect(self.refresh)
         runs.run_output.connect(self._on_output)
+        runs.interactive_ready.connect(lambda sid, url: self._current == sid and self._show(sid))
         runs.run_finished.connect(lambda step: self._current == step.id and self._show(step.id))
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -279,8 +285,10 @@ class StepsPanel(QDockWidget):
         s = self._steps().get(sid) if sid else None
         ro = bool(self._registry() and self._registry().ws.read_only)
         self.comment.setReadOnly(ro or s is None)
-        for b in (self.report_btn, self.data_btn, self.reports_btn, self.folder_btn, self.cancel_btn, self.rerun_btn):
+        for b in (self.report_btn, self.data_btn, self.reports_btn, self.folder_btn, self.cancel_btn, self.rerun_btn,
+                  self.editor_btn):
             b.setEnabled(False)
+        self.editor_btn.setVisible(False)
         if s is None:
             for w in (self.d_title, self.d_status, self.d_inputs):
                 w.setText("")
@@ -291,7 +299,8 @@ class StepsPanel(QDockWidget):
         self.d_title.setText(f"<b>{s.id}</b>  {s.label} — {s.plugin} {s.plugin_version}")
         color = STATUS_COLORS.get(s.status, "gray")
         code = "" if s.exit_code is None else f", exit code {s.exit_code}"
-        self.d_status.setText(f"<b style='color:{color}'>{s.status}</b>{code} — started "
+        stage = f" ({s.stage} stage)" if s.status == RUNNING and s.stage else ""
+        self.d_status.setText(f"<b style='color:{color}'>{s.status}</b>{stage}{code} — started "
                               f"{local_time(s.started_at)}"
                               + (f", finished {local_time(s.finished_at)}" if s.finished_at else "")
                               + f" ({duration_text(s.started_at, s.finished_at)})")
@@ -304,8 +313,15 @@ class StepsPanel(QDockWidget):
         self.reports_btn.setEnabled(bool(s.report_folder))
         self.folder_btn.setEnabled(bool(s.folder))
         self.cancel_btn.setEnabled(s.status == RUNNING)
+        self.editor_btn.setVisible(s.status == RUNNING and bool(s.stage))
+        self.editor_btn.setEnabled(bool(self.runs.url_of(s.id)))
         self.rerun_btn.setEnabled(bool(s.params) and not ro and s.status != RUNNING)
         self._load_log(s)
+
+    def _open_editor(self) -> None:
+        url = self._current and self.runs.url_of(self._current)
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     @staticmethod
     def _short(v) -> str:

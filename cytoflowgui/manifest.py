@@ -44,8 +44,18 @@ class Manifest:
     requires_python: list[str] = field(default_factory=list)
     min_app: str = "0.0.0"
     inputs: list[InputSpec] = field(default_factory=list)
+    interactive_app: str = ""  # folder of a Shiny app (app.R) run before the script, see [interactive]
     user: bool = False       # created by the user (Create a plugin): updates never replace it
     error: str | None = None  # set when the plugin cannot be used
+
+
+def _inside(folder: Path, *parts: str) -> bool:
+    """The file exists and stays inside the plugin folder (no '..', no absolute path)."""
+    try:
+        target = folder.joinpath(*parts).resolve()
+        return target.is_file() and target.is_relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return False
 
 
 def read_manifest(folder: Path) -> Manifest:
@@ -71,6 +81,14 @@ def read_manifest(folder: Path) -> Manifest:
     m.requires_python = list(req.get("python", []))
     m.min_app = req.get("app", "0.0.0")
     m.user = d.get("user") is True
+    if "interactive" in d:
+        app = d["interactive"].get("app") if isinstance(d["interactive"], dict) else None
+        if not isinstance(app, str) or not app.strip():
+            m.error = "[interactive] needs app = \"<folder holding app.R>\""
+            return m
+        m.interactive_app = app.strip()
+        if "shiny" not in m.requires_r:          # the core needs it to start the app
+            m.requires_r.append("shiny")
     for item in d.get("inputs", []):
         if "param" not in item:
             m.error = "An [[inputs]] entry lacks 'param'"
@@ -91,6 +109,8 @@ def read_manifest(folder: Path) -> Manifest:
         m.error = f"GUI file not found: {m.entry}"
     elif not (folder / m.rmd).is_file():
         m.error = f"RMarkdown file not found: {m.rmd}"
+    elif m.interactive_app and not _inside(folder, m.interactive_app, "app.R"):
+        m.error = f"Shiny app not found: {m.interactive_app}/app.R"
     else:
         for pkg in m.requires_python:
             try:

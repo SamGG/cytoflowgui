@@ -15,7 +15,9 @@ R_RENDER_EXPR = (
     "output_dir=commandArgs(TRUE)[3],output_file=commandArgs(TRUE)[4],knit_root_dir=commandArgs(TRUE)[3],"
     "envir=new.env())"
 )
-R_MISSING_EXPR = "cat(setdiff(commandArgs(TRUE),rownames(installed.packages())),sep=',')"
+# Interactive plugins: the helper file, the app folder and the parameters file are the arguments.
+R_APP_EXPR = "source(commandArgs(TRUE)[1]);cytoflow_run_app(commandArgs(TRUE)[2],commandArgs(TRUE)[3])"
+R_MISSING_EXPR ="cat(setdiff(commandArgs(TRUE),rownames(installed.packages())),sep=',')"
 
 
 def missing_r_packages(rscript: str, packages: list[str]) -> list[str]:
