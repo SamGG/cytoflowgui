@@ -248,3 +248,4 @@ portable_r/
 # Installer build (embeddable Python download and staged environment)
 installer/cache/
 installer/stage/
+installer/stage-r/

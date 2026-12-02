@@ -17,8 +17,12 @@ from .services.rreq import combine, make_spec
 from .services.runner import RScriptRunner
 from .services.settings import plugins_dir, settings
 
-R_URL = ("https://cran.r-project.org/bin/windows/base/" if sys.platform == "win32"
+# Windows: the R ZIP (portable R, the packages of the plugins and Pandoc, see installer/build_r_zip.ps1)
+# is attached to the application's releases; unzipped into R_UNZIP_DIR it is found without any setting.
+# Elsewhere: R from CRAN.
+R_URL = ("https://github.com/SamGG/cytoflowgui/releases/latest" if sys.platform == "win32"
          else "https://cran.r-project.org/")
+R_UNZIP_DIR = r"%LOCALAPPDATA%\Programs\R"
 PANDOC_URL = "https://pandoc.org/installing.html"
 
 # Installs go to the user's own R library, so no administrator rights are needed.
@@ -71,6 +75,8 @@ class SetupDialog(QDialog):
 
         self.browse_btn = QPushButton("Browse…")
         self.dl_r_btn = QPushButton("Download R…")
+        self.dl_r_btn.setToolTip("Opens the page of the R ZIP (R, the R packages and Pandoc), a Windows download."
+                                 if sys.platform == "win32" else "Opens the R download page.")
         self.install_btn = QPushButton("Install missing packages")
         self.dl_pandoc_btn = QPushButton("Download Pandoc…")
         self.recheck_btn = QPushButton("Re-check")
@@ -153,8 +159,12 @@ class SetupDialog(QDialog):
             s.sync()
 
         if not st.rscript:
-            self._set("r", "bad", "R was not found. Install R, then click Re-check "
-                                  "(or use Browse… to point to Rscript).")
+            if sys.platform == "win32":
+                self._set("r", "bad", f"R was not found. Download the R ZIP, unzip it into {R_UNZIP_DIR} "
+                                      "and click Re-check (or use Browse… to point to an existing Rscript.exe).")
+            else:
+                self._set("r", "bad", "R was not found. Install R, then click Re-check "
+                                      "(or use Browse… to point to Rscript).")
             self._set("pkg", "unknown", "Requires R.")
             self._set("pandoc", "unknown", "Requires R.")
             self.install_btn.setEnabled(False)
