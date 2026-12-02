@@ -244,3 +244,7 @@ portable_r/
 .vscode/
 .idea/
 *.log
+
+# Installer build (embeddable Python download and staged environment)
+installer/cache/
+installer/stage/
