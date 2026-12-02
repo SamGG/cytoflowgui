@@ -148,7 +148,7 @@ def test_two_drafts_of_one_flowbunch_and_switching_between_them(ws_tool):
     answers["name"] = ("second", True)
     tool.new_draft()
     assert [tool.draft_combo.itemText(i) for i in range(tool.draft_combo.count())] == [
-        "(none: use the file above)", "first", "second"]
+        "(none: use the flowBunch metadata)", "first", "second"]
     assert tool.draft_combo.currentText() == "second" and Path(tool.meta_file.path()).parent.name == "second"
     tool.draft_combo.setCurrentIndex(1)
     tool._draft_chosen()
