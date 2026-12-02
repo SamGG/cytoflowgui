@@ -113,3 +113,84 @@ def test_a_locked_file_asks_to_close_excel(tmp_path, monkeypatch):
     monkeypatch.setattr(mt.openpyxl, "load_workbook", locked)
     with pytest.raises(mt.MetaError, match="close it in Excel"):
         mt.read_table(p, "pheno")
+
+
+# ---------------------------------------------------------------- editing
+def _values(path, sheet):
+    wb = openpyxl.load_workbook(path)
+    try:
+        return [list(r) for r in wb[sheet].iter_rows(values_only=True)]
+    finally:
+        wb.close()
+
+
+def test_add_column_aligns_values_with_the_data_rows(meta):
+    mt.add_column(meta, "pheno", "run", ["r1", "r2", None])           # 3 data rows, the empty row is skipped
+    t = mt.read_table(meta, "pheno")
+    assert t.columns[-1] == "run" and t.values("run") == ["r1", "r2", None]
+    assert t.texts("file_name") == ["a_b1.fcs", "b_b2.fcs", "c_b1.fcs"]      # the rest is unchanged
+    rows = _values(meta, "pheno")
+    assert all(v is None for v in rows[3])                                    # the empty row stays empty
+
+
+def test_add_column_leaves_the_other_sheet_alone(meta):
+    before = _values(meta, "panel")
+    mt.add_column(meta, "pheno", "run", ["a", "b", "c"])
+    assert _values(meta, "panel") == before
+
+
+def test_add_column_refuses_an_existing_name_unless_overwrite(meta):
+    with pytest.raises(mt.MetaError, match="already has a column 'BATCH'"):
+        mt.add_column(meta, "pheno", " BATCH ", ["x", "y", "z"])
+    assert mt.read_table(meta, "pheno").texts("batch") == ["b1", "b2", "b1"]
+    mt.add_column(meta, "pheno", "batch", ["x", "y", None], overwrite=True)
+    t = mt.read_table(meta, "pheno")
+    assert t.texts("batch") == ["x", "y", ""] and t.columns.count("batch") == 1
+
+
+def test_add_column_checks_the_number_of_values_and_the_name(meta):
+    with pytest.raises(mt.MetaError, match=r"2 value\(s\) given for 3 row"):
+        mt.add_column(meta, "pheno", "run", ["a", "b"])
+    with pytest.raises(mt.MetaError, match="name of the column is empty"):
+        mt.add_column(meta, "pheno", "  ", ["a", "b", "c"])
+    assert "run" not in mt.read_table(meta, "pheno").columns
+
+
+def test_drop_column_moves_the_next_ones_left(meta):
+    mt.drop_column(meta, "pheno", "Batch", protected=["file_name"])
+    t = mt.read_table(meta, "pheno")
+    assert t.columns == ["file_name", "dose", "note"]
+    assert t.texts("dose") == ["1", "2.5", "3"] and t.texts("note") == ["", "ok", ""]
+
+
+def test_drop_column_refuses_protected_and_unknown_columns(meta):
+    with pytest.raises(mt.MetaError, match="needed and cannot be removed"):
+        mt.drop_column(meta, "pheno", "FILE_NAME", protected=["file_name"])
+    with pytest.raises(mt.MetaError, match="no column 'nope'"):
+        mt.drop_column(meta, "pheno", "nope")
+    assert mt.read_table(meta, "pheno").columns == ["file_name", "batch", "dose", "note"]
+
+
+def test_ambiguous_duplicated_columns_are_refused(tmp_path):
+    p = _book(tmp_path / "m.xlsx", {"pheno": [["file_name", "batch", "batch"], ["a.fcs", "x", "y"]]})
+    with pytest.raises(mt.MetaError, match="appears 2 times"):
+        mt.drop_column(p, "pheno", "batch")
+    with pytest.raises(mt.MetaError, match="appears 2 times"):
+        mt.add_column(p, "pheno", "batch", ["z"], overwrite=True)
+
+
+def test_editing_errors_leave_the_file_as_it_was(meta, monkeypatch):
+    before = meta.read_bytes()
+    for call in (lambda: mt.add_column(meta, "nosheet", "run", []),
+                 lambda: mt.add_column(meta.with_suffix(".xlsm"), "pheno", "run", []),
+                 lambda: mt.drop_column(meta.with_name("none.xlsx"), "pheno", "batch")):
+        with pytest.raises(mt.MetaError):
+            call()
+
+    def locked(self, filename):
+        raise PermissionError
+    monkeypatch.setattr(openpyxl.Workbook, "save", locked)
+    with pytest.raises(mt.MetaError, match="close it in Excel"):
+        mt.add_column(meta, "pheno", "run", ["a", "b", "c"])
+    assert meta.read_bytes() == before
+    assert not list(meta.parent.glob("*.tmp"))
