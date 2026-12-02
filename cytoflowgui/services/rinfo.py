@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .rreq import spec_name
 from .runner import missing_r_packages
 from .settings import settings
 
@@ -93,6 +94,7 @@ class SetupStatus:
     r_version: str | None = None
     missing_cran: list[str] = field(default_factory=list)
     missing_bioc: list[str] = field(default_factory=list)
+    sources: dict = field(default_factory=dict)   # name -> RSource, for the missing packages published on GitHub
     pandoc: bool | None = None
     error: str | None = None
 
@@ -108,9 +110,9 @@ def check_setup(cran: list[str], bioc: list[str]) -> SetupStatus:
         return st
     try:
         st.r_version = _run_r(st.rscript, "cat(as.character(getRversion()))")
-        missing = set(missing_r_packages(st.rscript, [*cran, *bioc]))
-        st.missing_cran = [p for p in cran if p in missing]
-        st.missing_bioc = [p for p in bioc if p in missing]
+        missing = set(missing_r_packages(st.rscript, [*cran, *bioc]))      # 'pkg' or 'pkg>=1.2.3'
+        st.missing_cran = [spec_name(p) for p in cran if spec_name(p) in missing]
+        st.missing_bioc = [spec_name(p) for p in bioc if spec_name(p) in missing]
         st.pandoc = pandoc_available(st.rscript, "rmarkdown" not in missing)
     except Exception as e:  # noqa: BLE001
         st.error = str(e)

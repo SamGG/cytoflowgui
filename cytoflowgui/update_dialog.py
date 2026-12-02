@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (
 )
 
 from .registry import discover
-from .services import updater
+from .services import rpackages, updater
+from .services.rinfo import find_rscript
 from .services.settings import plugins_dir
 
 
@@ -145,6 +146,14 @@ class UpdateDialog(QDialog):
                     out.append((it, True, f"installed {m.version}"))
                 except Exception as e:  # noqa: BLE001
                     out.append((it, False, str(e)))
+            if any(ok and it.kind != "app" for it, ok, _ in out):      # the plugins may need a newer R package
+                try:
+                    for src, ok in rpackages.ensure_for_plugins(find_rscript(), discover(plugins_dir()), log):
+                        item = updater.UpdateItem(kind="r-package", id=src.name, name=f"R package {src.name}",
+                                                  current=None, new=src.version, url="", sha256="", origin="")
+                        out.append((item, ok, f"installed {src.version}" if ok else "install failed, see the log"))
+                except Exception as e:  # noqa: BLE001
+                    log(f"R packages: {e}")
             if app:
                 try:
                     wheel = updater.prepare_app_update(app, log)

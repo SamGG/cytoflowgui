@@ -61,6 +61,10 @@ def _cfg(env: str, key: str, default: str) -> str:
     return os.environ.get(env) or str(settings().value(key, "") or "") or default
 
 
+def plugins_index_url() -> str:
+    return _cfg("CYTOFLOW_PLUGINS_INDEX", "update/plugins_index", DEFAULT_PLUGINS_INDEX)
+
+
 def _request(url: str) -> Request:
     return Request(url, headers={"User-Agent": f"cytoflowgui/{__version__}"})
 
@@ -109,7 +113,7 @@ def check_updates(installed: list[Manifest]) -> UpdateResult:
     res = UpdateResult()
     by_id = {m.id: m for m in installed}
 
-    pidx = _cfg("CYTOFLOW_PLUGINS_INDEX", "update/plugins_index", DEFAULT_PLUGINS_INDEX)
+    pidx = plugins_index_url()
     try:
         for p in fetch_json(pidx).get("plugins", []):
             try:

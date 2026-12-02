@@ -17,11 +17,18 @@ R_RENDER_EXPR = (
 )
 # Interactive plugins: the helper file, the app folder and the parameters file are the arguments.
 R_APP_EXPR = "source(commandArgs(TRUE)[1]);cytoflow_run_app(commandArgs(TRUE)[2],commandArgs(TRUE)[3])"
-R_MISSING_EXPR ="cat(setdiff(commandArgs(TRUE),rownames(installed.packages())),sep=',')"
+# Arguments are 'pkg' or 'pkg>=1.2.3'; prints the names of the packages that are missing or too old.
+R_MISSING_EXPR = (
+    "inst<-rownames(installed.packages());a<-commandArgs(TRUE);"
+    "ok<-vapply(a,function(s){p<-strsplit(s,'>=',fixed=TRUE)[[1]];r<-p[1]%in%inst;"
+    "if(r&&length(p)>1)r<-packageVersion(p[1])>=p[2];r},NA);"
+    "cat(sub('>=.*','',a[!ok]),sep=',')"
+)
 
 
 def missing_r_packages(rscript: str, packages: list[str]) -> list[str]:
-    """Return the R packages from `packages` that are not installed."""
+    """Return the names of the R packages from `packages` ('pkg' or 'pkg>=1.2.3') that are not
+    installed, or older than the minimum version."""
     if not packages:
         return []
     flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0

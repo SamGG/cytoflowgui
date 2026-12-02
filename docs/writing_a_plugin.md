@@ -23,6 +23,12 @@ API of the application (the template fills it in). Optional: `help`, `[requires]
 
 - `[requires] app` is the minimum application version. `r` lists the CRAN packages the script uses,
   `bioc` the Bioconductor ones. List every package: the application checks them before the first run.
+  Each plugin keeps its own list. An entry can ask for a minimum version: `r = ["cytoElements>=0.3.0"]`;
+  an installed package that is older counts as missing. A package that is not on CRAN (`cytoElements`) is
+  installed from its GitHub release tag, which the plugins `index.json` publishes in `r_packages` (see
+  `cytoflowplugins/r_packages.json`); it is installed in the setup wizard and after a plugin update, only
+  when a plugin's minimum is not met. Ask for the minimum your script needs, and release the tag before
+  the plugin: `make_index.py` refuses a minimum that the published tag does not reach.
 - Each file or folder the user picks is declared in `[[inputs]]` (`param`, `kind` = fcs | rds | table |
   any, `folder`, `lineage`, `label`). With `lineage = true` the field offers **From step…** and the
   application records which step produced the file.

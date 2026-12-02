@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
 
 from .registry import discover
 from .services.rinfo import BASE_R_PACKAGES, SetupStatus, check_setup
+from .services.rpackages import github_args, load_sources
+from .services.rreq import combine, make_spec
 from .services.runner import RScriptRunner
 from .services.settings import plugins_dir, settings
 
@@ -32,10 +34,6 @@ COLORS = {"ok": "#2e7d32", "bad": "#c62828", "wait": "#757575", "unknown": "#757
 ICONS = {"ok": "✔", "bad": "✖", "wait": "…", "unknown": "–"}
 
 
-def _dedupe(seq):
-    return list(dict.fromkeys(seq))
-
-
 class CheckWorker(QThread):
     done = Signal(object)
 
@@ -44,7 +42,10 @@ class CheckWorker(QThread):
         self.cran, self.bioc = cran, bioc
 
     def run(self):
-        self.done.emit(check_setup(self.cran, self.bioc))
+        st = check_setup(self.cran, self.bioc)
+        if st.missing_cran:                     # some may come from GitHub: needs the index (network)
+            st.sources = {n: s for n, s in load_sources().items() if n in st.missing_cran}
+        self.done.emit(st)
 
 
 def _hbox(*widgets) -> QWidget:
@@ -63,7 +64,7 @@ class SetupDialog(QDialog):
         self.resize(720, 520)
         self._status: SetupStatus | None = None
         self._worker: CheckWorker | None = None
-        self._queue: list[tuple[str, list[str]]] = []
+        self._queue: list[tuple[list[str], str]] = []      # (Rscript arguments, what is installed)
         self.runner = RScriptRunner(self)
         self.runner.output.connect(self._append)
         self.runner.finished.connect(self._install_finished)
@@ -126,12 +127,13 @@ class SetupDialog(QDialog):
             b.setEnabled(not busy)
 
     def _required(self) -> tuple[list[str], list[str]]:
+        """'pkg' or 'pkg>=1.2.3' entries, with the highest minimum asked by any plugin."""
         cran, bioc = list(BASE_R_PACKAGES), []
         for m in discover(plugins_dir()):
             if m.error is None:
-                cran += m.requires_r
-                bioc += m.requires_bioc
-        return _dedupe(cran), _dedupe(bioc)
+                cran += [make_spec(n, m.r_min.get(n)) for n in m.requires_r]
+                bioc += [make_spec(n, m.r_min.get(n)) for n in m.requires_bioc]
+        return combine(cran), combine(bioc)
 
     # ---- checking
     def _recheck(self):
@@ -168,11 +170,15 @@ class SetupDialog(QDialog):
         missing = st.missing_cran + st.missing_bioc
         if missing:
             parts = []
-            if st.missing_cran:
-                parts.append(f"{', '.join(st.missing_cran)} (CRAN)")
+            from_github = [p for p in st.missing_cran if p in st.sources]
+            from_cran = [p for p in st.missing_cran if p not in st.sources]
+            if from_cran:
+                parts.append(f"{', '.join(from_cran)} (CRAN)")
+            if from_github:
+                parts.append(", ".join(f"{p} {st.sources[p].version}" for p in from_github) + " (GitHub release)")
             if st.missing_bioc:
                 parts.append(f"{', '.join(st.missing_bioc)} (Bioconductor)")
-            self._set("pkg", "bad", "Missing: " + "; ".join(parts))
+            self._set("pkg", "bad", "Missing or outdated: " + "; ".join(parts))
         else:
             self._set("pkg", "ok", "All required R packages are installed.")
         self.install_btn.setEnabled(bool(missing))
@@ -209,20 +215,23 @@ class SetupDialog(QDialog):
                 "\n\nThis needs an internet connection and may take several minutes."
         ) != QMessageBox.StandardButton.Yes:
             return
+        cran = [p for p in st.missing_cran if p not in st.sources]
         self._queue = []
-        if st.missing_cran:
-            self._queue.append((CRAN_EXPR, st.missing_cran))
+        if cran:
+            self._queue.append((["-e", CRAN_EXPR, *cran], ", ".join(cran)))
         if st.missing_bioc:                       # CRAN first: Bioconductor packages depend on it
-            self._queue.append((BIOC_EXPR, st.missing_bioc))
+            self._queue.append((["-e", BIOC_EXPR, *st.missing_bioc], ", ".join(st.missing_bioc)))
+        for src in st.sources.values():           # last: a release from GitHub needs the others
+            self._queue.append((github_args(src), f"{src.name} {src.version} ({src.tag}, GitHub)"))
         self._busy(True)
         self._next_install()
 
     def _next_install(self):
         if not self._queue:
             return self._recheck()
-        expr, pkgs = self._queue.pop(0)
-        self._append(f"\n> Installing: {', '.join(pkgs)}")
-        self.runner.start_args(self._status.rscript, ["-e", expr, *pkgs])
+        args, what = self._queue.pop(0)
+        self._append(f"\n> Installing: {what}")
+        self.runner.start_args(self._status.rscript, args)
 
     def _install_finished(self, code: int):
         if code != 0:

@@ -224,11 +224,12 @@ class ToolPlugin(QWidget):
         m = self.manifest
         if not self._r_checked and (m.requires_r or m.requires_bioc):
             try:
-                missing = missing_r_packages(rscript, m.requires_r + m.requires_bioc)
+                missing = missing_r_packages(rscript, m.r_specs())
             except Exception as e:  # noqa: BLE001
                 return self._warn("R error", f"Cannot query R packages:\n{e}")
             if missing:
-                return self._warn("Missing R packages", "Missing: " + ", ".join(missing) +
+                need = [f"{n} (version {m.r_min[n]} or later)" if n in m.r_min else n for n in missing]
+                return self._warn("Missing R packages", "Missing or too old: " + ", ".join(need) +
                                   "\n\nOpen ? > Check setup… to install them.")
             self._r_checked = True
 

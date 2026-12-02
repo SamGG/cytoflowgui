@@ -9,6 +9,7 @@ from pathlib import Path
 from packaging.version import Version
 
 from . import API_VERSION, __version__
+from .services.rreq import make_spec, parse_requirement, version_key
 
 INPUT_KINDS = ("fcs", "rds", "table", "any")
 REQUIRED = ("id", "name", "category", "tooltip", "version", "api_version", "entry", "rmd")
@@ -39,14 +40,19 @@ class Manifest:
     entry: str = ""          # "gui.py:ClassName"
     rmd: str = ""
     help: str = ""
-    requires_r: list[str] = field(default_factory=list)      # CRAN
-    requires_bioc: list[str] = field(default_factory=list)   # Bioconductor
+    requires_r: list[str] = field(default_factory=list)      # CRAN (names, without the version)
+    requires_bioc: list[str] = field(default_factory=list)   # Bioconductor (names)
+    r_min: dict[str, str] = field(default_factory=dict)      # minimum version asked by "pkg>=1.2.3"
     requires_python: list[str] = field(default_factory=list)
     min_app: str = "0.0.0"
     inputs: list[InputSpec] = field(default_factory=list)
     interactive_app: str = ""  # folder of a Shiny app (app.R) run before the script, see [interactive]
     user: bool = False       # created by the user (Create a plugin): updates never replace it
     error: str | None = None  # set when the plugin cannot be used
+
+    def r_specs(self) -> list[str]:
+        """The R requirements as 'pkg' or 'pkg>=1.2.3' (CRAN and Bioconductor), for the checks."""
+        return [make_spec(n, self.r_min.get(n)) for n in [*self.requires_r, *self.requires_bioc]]
 
 
 def _inside(folder: Path, *parts: str) -> bool:
@@ -76,8 +82,16 @@ def read_manifest(folder: Path) -> Manifest:
     m.id, m.name, m.category = d["id"], d["name"], d["category"]
     m.tooltip, m.version, m.api_version = d["tooltip"], d["version"], int(d["api_version"])
     m.entry, m.rmd, m.help = d["entry"], d["rmd"], d.get("help", "")
-    m.requires_r = list(req.get("r", []))
-    m.requires_bioc = list(req.get("bioc", []))
+    try:
+        for key, names in (("r", m.requires_r), ("bioc", m.requires_bioc)):
+            for raw in req.get(key, []):
+                name, minimum = parse_requirement(raw)
+                names.append(name)
+                if minimum and (name not in m.r_min or version_key(minimum) > version_key(m.r_min[name])):
+                    m.r_min[name] = minimum
+    except ValueError as e:
+        m.error = f"[requires] {e}"
+        return m
     m.requires_python = list(req.get("python", []))
     m.min_app = req.get("app", "0.0.0")
     m.user = d.get("user") is True
