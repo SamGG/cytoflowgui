@@ -259,11 +259,10 @@ class ColumnSelector(QWidget):
     """List of the columns of one sheet of a flowBunch's metadata (see `services.metatable`).
 
     `multi=False`: one column at a time (click to choose); `multi=True`: click toggles. Columns named in
-    `protected` (for instance `file_name`) are shown greyed and cannot be selected. The tooltip of a column
-    gives its number of different values, its empty cells and a few examples. Reusable by any plugin.
+    `protected` (for instance `file_name`) are left out of the list, so they cannot be chosen. The tooltip of a
+    column gives its number of different values, its empty cells and a few examples. Reusable by any plugin.
     """
     changed = Signal()
-    PROTECTED_TIP = "This column is needed and cannot be chosen."
 
     def __init__(self, parent=None, multi: bool = False, protected: Sequence[str] = (), rows: int = 6):
         super().__init__(parent)
@@ -279,9 +278,16 @@ class ColumnSelector(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.list, 1)
-        lay.addWidget(self.info)
+        self.status_row = QHBoxLayout()                  # the status line, and the buttons added by add_button
+        self.status_row.setContentsMargins(0, 0, 0, 0)
+        self.status_row.addWidget(self.info, 1)
+        lay.addLayout(self.status_row)
         self.list.itemSelectionChanged.connect(self._on_selection)
         self._update_info()
+
+    def add_button(self, button: QPushButton) -> None:
+        """Put a button at the right end of the status line (the one that counts the selected columns)."""
+        self.status_row.addWidget(button)
 
     # ---- content
     def set_table(self, table, keep_selection: bool = True) -> None:
@@ -292,15 +298,12 @@ class ColumnSelector(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for name in (table.columns if table is not None else []):
-            li = QListWidgetItem(name)
             if name.lower() in self.protected:
-                li.setFlags(li.flags() & ~Qt.ItemFlag.ItemIsSelectable)
-                li.setForeground(Qt.GlobalColor.gray)
-                li.setToolTip(self.PROTECTED_TIP)
-            else:
-                li.setToolTip(self._describe(name))
+                continue
+            li = QListWidgetItem(name)
+            li.setToolTip(self._describe(name))
             self.list.addItem(li)
-            li.setSelected(name in keep and name.lower() not in self.protected)
+            li.setSelected(name in keep)
         self.list.blockSignals(False)
         self._on_selection()
 
@@ -316,8 +319,8 @@ class ColumnSelector(QWidget):
         return sel[0] if sel else None
 
     def set_selected(self, names: Sequence[str]) -> list[str]:
-        """Select the given columns (case-insensitive); returns the names not found or protected."""
-        lookup = {li.text().lower(): li for li in self._items() if li.flags() & Qt.ItemFlag.ItemIsSelectable}
+        """Select the given columns (case-insensitive); returns the names not in the list (not found, or protected)."""
+        lookup = {li.text().lower(): li for li in self._items()}
         wanted = list(names) if self.multi else list(names)[:1]
         found = [lookup[n.lower()] for n in wanted if n.lower() in lookup]
         missing = [n for n in names if n.lower() not in lookup]

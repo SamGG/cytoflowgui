@@ -46,14 +46,13 @@ def test_multi_choice_and_missing_names(make, table):
     assert "2 of 4 column(s) selected" in w.info.text()
 
 
-def test_protected_columns_cannot_be_chosen(make, table):
+def test_protected_columns_are_not_listed(make, table):
     w = make(multi=True, protected=["File_Name"])
     w.set_table(table)
+    assert w.columns() == ["batch", "dose", "note"]                 # absent, not greyed
     assert w.set_selected(["file_name", "batch"]) == ["file_name"]
     assert w.selected() == ["batch"]
-    w.list.item(0).setSelected(True)                         # not selectable, so the click is ignored
-    assert "file_name" not in w.selected()
-    assert w.list.item(0).toolTip() == ColumnSelector.PROTECTED_TIP
+    assert "3 column(s)" in w.info.text() or "1 of 3 column(s) selected" in w.info.text()
 
 
 def test_tooltip_describes_the_values(make, table):
@@ -74,3 +73,13 @@ def test_the_selection_survives_a_new_table_and_clears_with_none(make, table):
     assert w.selected() == []
     w.set_table(None)
     assert w.columns() == [] and w.info.text() == "No table loaded"
+
+
+def test_a_button_goes_on_the_status_line(make, table):
+    from PySide6.QtWidgets import QPushButton
+    w = make(multi=True)
+    b = QPushButton("Remove")
+    w.add_button(b)
+    assert w.status_row.indexOf(w.info) == 0 and w.status_row.indexOf(b) == 1
+    w.set_table(table)
+    assert "0 of 4 column(s) selected" in w.info.text()
