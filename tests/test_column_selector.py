@@ -83,3 +83,30 @@ def test_a_button_goes_on_the_status_line(make, table):
     assert w.status_row.indexOf(w.info) == 0 and w.status_row.indexOf(b) == 1
     w.set_table(table)
     assert "0 of 4 column(s) selected" in w.info.text()
+
+
+# ---- ColumnCombo
+def test_combo_lists_the_columns_with_tooltips_and_keeps_the_text(make, table):
+    from cytoflowgui.widgets import ColumnCombo
+    c = ColumnCombo()
+    c.setText("TOT")                                          # typed before any table: kept
+    c.set_table(table)
+    assert c.columns() == ["file_name", "batch", "dose", "note"] and c.text() == "TOT"
+    assert "2 different value(s)" in c.itemData(1, 3)          # Qt.ToolTipRole
+    c.setCurrentIndex(1)
+    assert c.text() == "batch"
+    c.set_table(None)
+    assert c.columns() == [] and c.text() == "batch"           # the text survives a table that goes away
+
+
+def test_combo_numeric_only_and_empty_choice(make, table):
+    from cytoflowgui.widgets import ColumnCombo
+    c = ColumnCombo(numeric_only=True, allow_empty=True)
+    c.set_table(table)
+    assert c.columns() == ["dose"] and c.itemText(0) == ""     # "dose" is the only column of numbers
+    c.setCurrentIndex(0)
+    assert c.text() == ""
+    seen = []
+    c.editTextChanged.connect(seen.append)
+    c.setText(" x ")
+    assert c.text() == "x" and seen

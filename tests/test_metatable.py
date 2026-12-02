@@ -194,3 +194,11 @@ def test_editing_errors_leave_the_file_as_it_was(meta, monkeypatch):
         mt.add_column(meta, "pheno", "run", ["a", "b", "c"])
     assert meta.read_bytes() == before
     assert not list(meta.parent.glob("*.tmp"))
+
+
+def test_is_numeric(meta):
+    t = mt.read_table(meta, "pheno")
+    assert t.is_numeric("dose") and not t.is_numeric("batch") and not t.is_numeric("note")   # note: all empty
+    assert not mt.Table("p", ["a"], [(True,), (False,)]).is_numeric("a")                    # booleans are not numbers
+    assert mt.Table("p", ["a"], [(1,), (None,), (2.5,)]).is_numeric("a")
+    assert not mt.Table("p", ["a"], [(1,), ("x",)]).is_numeric("a")

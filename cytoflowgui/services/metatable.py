@@ -82,6 +82,11 @@ class Table:
         want = value.strip().lower()
         return [i for i, t in enumerate(self.texts(column)) if t.lower() == want]
 
+    def is_numeric(self, column: str) -> bool:
+        """True when the column holds at least one value and every non-empty cell is a number."""
+        values = [v for v in self.values(column) if text_of(v)]
+        return bool(values) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values)
+
     def duplicated(self) -> list[str]:
         """Column names that are used more than once (the second one is shadowed in lookups)."""
         return [c for c, n in Counter(self.columns).items() if n > 1]

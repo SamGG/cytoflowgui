@@ -255,6 +255,61 @@ class MarkerSelector(QWidget):
         self.paste_btn.setEnabled(total > 0)
 
 
+def describe_column(table, name: str) -> str:
+    """Tooltip text of a column of a `metatable.Table`: number of different values, empty cells, examples."""
+    try:
+        distinct = table.distinct(name)
+        empty = table.n_empty(name)
+    except Exception:  # noqa: BLE001 - a tooltip must never break the form
+        return ""
+    shown = ", ".join(v for v, _ in distinct[:5]) + (", ..." if len(distinct) > 5 else "")
+    text = f"{len(distinct)} different value(s)" + (f", {empty} empty" if empty else "")
+    return f"{text}\n{shown}" if shown else text
+
+
+class ColumnCombo(QComboBox):
+    """Choice of one column of a sheet of a flowBunch's metadata, in a form. Editable: a name can be typed when
+    the table is not available, and a name that is not in the list is kept. Used like a line edit
+    (`text()`, `setText()`); `editTextChanged` tells that it changed. `numeric_only` lists the columns holding
+    numbers; `allow_empty` adds an empty choice (no column). The tooltip of a column gives its values."""
+
+    def __init__(self, parent=None, numeric_only: bool = False, allow_empty: bool = False):
+        super().__init__(parent)
+        self.numeric_only, self.allow_empty = numeric_only, allow_empty
+        self.table = None
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+    def set_table(self, table) -> None:
+        """List the columns of a `metatable.Table` (None empties the list). The text is kept."""
+        current = self.text()
+        self.table = table
+        self.blockSignals(True)
+        self.clear()
+        if self.allow_empty:
+            self.addItem("")
+        for name in (table.columns if table is not None else []):
+            if self.numeric_only and not table.is_numeric(name):
+                continue
+            self.addItem(name)
+            self.setItemData(self.count() - 1, describe_column(table, name), Qt.ItemDataRole.ToolTipRole)
+        self.setEditText(current)
+        self.blockSignals(False)
+
+    def columns(self) -> list[str]:
+        return [self.itemText(i) for i in range(self.count()) if self.itemText(i)]
+
+    def text(self) -> str:
+        return self.currentText().strip()
+
+    def setText(self, text: str) -> None:
+        self.setEditText(text or "")
+
+    def setPlaceholderText(self, text: str) -> None:
+        self.lineEdit().setPlaceholderText(text)
+
+
 class ColumnSelector(QWidget):
     """List of the columns of one sheet of a flowBunch's metadata (see `services.metatable`).
 
@@ -339,14 +394,7 @@ class ColumnSelector(QWidget):
         return [li for li in self._items() if li.isSelected()]
 
     def _describe(self, name: str) -> str:
-        try:
-            distinct = self.table.distinct(name)
-            empty = self.table.n_empty(name)
-        except Exception:  # noqa: BLE001 - a tooltip must never break the form
-            return ""
-        shown = ", ".join(v for v, _ in distinct[:5]) + (", ..." if len(distinct) > 5 else "")
-        text = f"{len(distinct)} different value(s)" + (f", {empty} empty" if empty else "")
-        return f"{text}\n{shown}" if shown else text
+        return describe_column(self.table, name)
 
     def _on_selection(self) -> None:
         self._update_info()
