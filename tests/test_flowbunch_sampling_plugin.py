@@ -149,3 +149,69 @@ def test_the_call_of_the_script_matches_the_r_function():
     assert given["incomplete"] == "cfg$incomplete" and given["w_col"] == "cfg$file_weight_col"
     # the weights come from the JSON as named lists: they are turned into named vectors
     assert "unlist(cfg$batch_weights)" in call and "unlist(cfg$cond_weights)" in call
+
+
+# ---- the columns of the pheno table are listed
+def _write_meta(path, rows=None):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "pheno"
+    ws.append(["file_name", "TOT", "batch", "condition", "weight", "note"])
+    for r in rows or [["a.fcs", 1000, "b1", "ctrl", 1.0, "x"], ["b.fcs", 2000, "b2", "treated", 2.0, "y"],
+                      ["c.fcs", 1500, "b1", "treated", 0.5, "z"]]:
+        ws.append(r)
+    wb.save(path)
+
+
+def test_the_columns_of_the_pheno_table_are_listed(tool, tmp_path):
+    assert "not found" in tool.columns_note.text() and tool.table is None        # no xlsx: names are typed
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText(str(tmp_path) + " ")                         # any change reloads
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert "3 files" in tool.columns_note.text()
+    assert tool.cond_col.columns() == ["file_name", "TOT", "batch", "condition", "weight", "note"]
+    assert tool.count_col.columns() == ["TOT", "weight"]                         # numbers only
+    assert tool.file_weight_col.columns() == ["TOT", "weight"]
+    assert [tool.cond_col.itemText(0)] == [""]                                   # no level: an empty choice
+    assert tool.count_col.text() == "TOT" and tool.batch_col.text() == "batch"   # the defaults are kept
+
+
+def test_a_typed_name_is_kept_and_parameters_follow_the_combos(tool, tmp_path):
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    tool.cond_col.setCurrentIndex(tool.cond_col.findText("note"))
+    tool.batch_col.setText("my_batch")                                           # not in the table: allowed
+    p = tool.collect_parameters()
+    assert p["cond_col"] == "note" and p["batch_col"] == "my_batch" and p["count_col"] == "TOT"
+    tool.cond_col.setText("")
+    assert tool.collect_parameters()["cond_col"] is None and tool.validate() is None
+
+
+def test_apply_parameters_sets_the_combos_whatever_the_table(tool):
+    assert tool.apply_parameters({"count_col": "N", "cond_col": None, "batch_col": "run", "file_weight_col": "w"}) == []
+    assert tool.count_col.text() == "N" and tool.cond_col.text() == "" and tool.batch_col.text() == "run"
+    assert tool.file_weight_col.text() == "w"
+
+
+def test_the_weights_hint_shows_the_values_of_the_column(tool, tmp_path):
+    g = _load()
+    default = "optional: ctrl=1, treated=2 (empty = equal)"
+    assert tool.cond_weights.placeholderText() == default                        # no table
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert tool.cond_weights.placeholderText() == "optional: e.g. treated=1, ctrl=1 (empty = equal)"
+    assert tool.batch_weights.placeholderText() == "optional: e.g. b1=1, b2=1 (empty = equal)"
+    tool.cond_col.setText("")
+    assert tool.cond_weights.placeholderText() == default
+    assert g.weights_hint(None, "x", "d") == "d"
+
+
+def test_a_broken_xlsx_is_a_note_not_an_error(tool, tmp_path):
+    (tmp_path / "one-meta.xlsx").write_text("not a workbook", encoding="utf-8")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert "cannot be listed" in tool.columns_note.text() and tool.table is None
+    assert tool.count_col.text() == "TOT" and tool.validate() is None
