@@ -253,3 +253,107 @@ class MarkerSelector(QWidget):
         self.info.setToolTip("")
         self.copy_btn.setEnabled(n > 0)
         self.paste_btn.setEnabled(total > 0)
+
+
+class ColumnSelector(QWidget):
+    """List of the columns of one sheet of a flowBunch's metadata (see `services.metatable`).
+
+    `multi=False`: one column at a time (click to choose); `multi=True`: click toggles. Columns named in
+    `protected` (for instance `file_name`) are shown greyed and cannot be selected. The tooltip of a column
+    gives its number of different values, its empty cells and a few examples. Reusable by any plugin.
+    """
+    changed = Signal()
+    PROTECTED_TIP = "This column is needed and cannot be chosen."
+
+    def __init__(self, parent=None, multi: bool = False, protected: Sequence[str] = (), rows: int = 6):
+        super().__init__(parent)
+        self.multi = multi
+        self.protected = {p.lower() for p in protected}
+        self.table = None
+        self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection if multi
+                                   else QAbstractItemView.SelectionMode.SingleSelection)
+        self.list.setMinimumHeight(self.list.fontMetrics().height() * rows + 12)
+        self.info = QLabel()
+        self.info.setStyleSheet("color: gray")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.list, 1)
+        lay.addWidget(self.info)
+        self.list.itemSelectionChanged.connect(self._on_selection)
+        self._update_info()
+
+    # ---- content
+    def set_table(self, table, keep_selection: bool = True) -> None:
+        """Show the columns of a `metatable.Table` (None empties the list). Keeps the selection of the
+        columns still present."""
+        keep = set(self.selected()) if keep_selection else set()
+        self.table = table
+        self.list.blockSignals(True)
+        self.list.clear()
+        for name in (table.columns if table is not None else []):
+            li = QListWidgetItem(name)
+            if name.lower() in self.protected:
+                li.setFlags(li.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+                li.setForeground(Qt.GlobalColor.gray)
+                li.setToolTip(self.PROTECTED_TIP)
+            else:
+                li.setToolTip(self._describe(name))
+            self.list.addItem(li)
+            li.setSelected(name in keep and name.lower() not in self.protected)
+        self.list.blockSignals(False)
+        self._on_selection()
+
+    def columns(self) -> list[str]:
+        return [self.list.item(i).text() for i in range(self.list.count())]
+
+    def selected(self) -> list[str]:
+        return [li.text() for li in self._selected_items()]
+
+    def current(self) -> str | None:
+        """The chosen column (the first one when several are selected), or None."""
+        sel = self.selected()
+        return sel[0] if sel else None
+
+    def set_selected(self, names: Sequence[str]) -> list[str]:
+        """Select the given columns (case-insensitive); returns the names not found or protected."""
+        lookup = {li.text().lower(): li for li in self._items() if li.flags() & Qt.ItemFlag.ItemIsSelectable}
+        wanted = list(names) if self.multi else list(names)[:1]
+        found = [lookup[n.lower()] for n in wanted if n.lower() in lookup]
+        missing = [n for n in names if n.lower() not in lookup]
+        self.list.clearSelection()
+        for li in found:
+            li.setSelected(True)
+        if found:
+            self.list.scrollToItem(found[0])
+        return missing
+
+    # ---- helpers
+    def _items(self):
+        return [self.list.item(i) for i in range(self.list.count())]
+
+    def _selected_items(self):
+        return [li for li in self._items() if li.isSelected()]
+
+    def _describe(self, name: str) -> str:
+        try:
+            distinct = self.table.distinct(name)
+            empty = self.table.n_empty(name)
+        except Exception:  # noqa: BLE001 - a tooltip must never break the form
+            return ""
+        shown = ", ".join(v for v, _ in distinct[:5]) + (", ..." if len(distinct) > 5 else "")
+        text = f"{len(distinct)} different value(s)" + (f", {empty} empty" if empty else "")
+        return f"{text}\n{shown}" if shown else text
+
+    def _on_selection(self) -> None:
+        self._update_info()
+        self.changed.emit()
+
+    def _update_info(self) -> None:
+        total = self.list.count()
+        if self.table is None:
+            self.info.setText("No table loaded")
+        elif self.multi:
+            self.info.setText(f"{len(self.selected())} of {total} column(s) selected, {self.table.n_rows} row(s)")
+        else:
+            self.info.setText(f"{total} column(s), {self.table.n_rows} row(s)")

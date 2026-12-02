@@ -1,0 +1,76 @@
+"""widgets.ColumnSelector, on tables built in memory (no file, no R)."""
+import pytest
+
+from cytoflowgui.services.metatable import Table
+from cytoflowgui.widgets import ColumnSelector
+
+
+@pytest.fixture
+def table():
+    return Table("pheno", ["file_name", "batch", "dose", "note"],
+                 [("a.fcs", "b1", 1.0, None), ("b.fcs", "b2", 2.5, "ok"), ("c.fcs", "b1", 3.0, None)])
+
+
+@pytest.fixture
+def make():
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    return ColumnSelector
+
+
+def test_lists_the_columns_and_counts_the_rows(make, table):
+    w = make()
+    assert w.info.text() == "No table loaded"
+    w.set_table(table)
+    assert w.columns() == ["file_name", "batch", "dose", "note"]
+    assert "4 column(s), 3 row(s)" in w.info.text()
+
+
+def test_single_choice(make, table):
+    w = make()
+    w.set_table(table)
+    seen = []
+    w.changed.connect(lambda: seen.append(w.current()))
+    assert w.set_selected(["batch", "dose"]) == []          # only the first is kept
+    assert w.selected() == ["batch"] and w.current() == "batch"
+    assert w.set_selected(["BATCH"]) == [] and w.current() == "batch"
+    assert w.set_selected(["nope"]) == ["nope"] and w.current() is None
+    assert seen                                              # the signal fires on a change
+
+
+def test_multi_choice_and_missing_names(make, table):
+    w = make(multi=True)
+    w.set_table(table)
+    assert w.set_selected(["dose", "note", "x"]) == ["x"]
+    assert w.selected() == ["dose", "note"]
+    assert "2 of 4 column(s) selected" in w.info.text()
+
+
+def test_protected_columns_cannot_be_chosen(make, table):
+    w = make(multi=True, protected=["File_Name"])
+    w.set_table(table)
+    assert w.set_selected(["file_name", "batch"]) == ["file_name"]
+    assert w.selected() == ["batch"]
+    w.list.item(0).setSelected(True)                         # not selectable, so the click is ignored
+    assert "file_name" not in w.selected()
+    assert w.list.item(0).toolTip() == ColumnSelector.PROTECTED_TIP
+
+
+def test_tooltip_describes_the_values(make, table):
+    w = make()
+    w.set_table(table)
+    tip = w.list.item(1).toolTip()
+    assert tip.startswith("2 different value(s)") and "b1, b2" in tip
+    assert "2 empty" in w.list.item(3).toolTip()
+
+
+def test_the_selection_survives_a_new_table_and_clears_with_none(make, table):
+    w = make(multi=True)
+    w.set_table(table)
+    w.set_selected(["batch", "dose"])
+    w.set_table(Table("pheno", ["batch", "other"], [("b1", "x")]))
+    assert w.selected() == ["batch"]
+    w.set_table(table, keep_selection=False)
+    assert w.selected() == []
+    w.set_table(None)
+    assert w.columns() == [] and w.info.text() == "No table loaded"
