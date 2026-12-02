@@ -82,7 +82,7 @@ The text of the Help button: what each field means, and what the step writes.
 ## Running and debugging
 
 Each run creates a step folder in the workspace with `run_parameters.json`, `console.log` (everything the
-script wrote), `<id>_report.html` and `session_info.txt`.
+script wrote), `<id>_report.html`.
 
 To debug step by step in RStudio, tick **? > Plugins > Keep a knit-ready script in each step**, then run the
 tool. The step folder then also holds `<id>.Rmd`: a copy of the script whose `params_file` is already the
