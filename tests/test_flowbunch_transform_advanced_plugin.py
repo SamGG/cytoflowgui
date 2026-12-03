@@ -110,6 +110,13 @@ def test_the_script_reads_what_the_app_gives():
         assert re.search(rf"\b{key}\s*=", module) and f"plot${key}" in rmd, key
 
 
+def test_the_report_shows_every_changed_channel_and_whole_cofactors():
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert re.search(r"^shown <- changed_channels$", rmd, re.M) and "head(changed_channels" not in rmd
+    assert "fig.height=plot_height" in rmd
+    assert 'formatRound(tab, c("cofactor_before", "cofactor_after"), digits = 0)' in rmd
+
+
 # ---- R
 def _probe_r():
     """(is the R stack there, its library folders). Read before the isolation of the tests, which moves
@@ -240,6 +247,29 @@ check(grepl("1 of 3 channel", html), "verdict in the report")
 check(grepl("no display limits", html), "the note about the limits")
 check(grepl("batch", html) && grepl("condition in ctrl", html), "grouping and filter in the summary")
 check(grepl("data:image/png", html), "the view is in the report")
+
+# ---- more channels changed than the six that were once the limit: all of them are drawn
+many <- file.path(root, "many")
+dir.create(file.path(many, "fcs"), recursive = TRUE)
+dir.create(file.path(many, "fb"))
+markers <- paste0("MK", 1:8)
+for (k in 1:2) {
+  m <- sapply(c("FSC-A", markers), function(ch) c(rnorm(300, 0, 100), rnorm(300, 3000, 500)))
+  flowCore::write.FCS(flowCore::flowFrame(m), file.path(many, "fcs", sprintf("s%d.fcs", k)))
+}
+fb <- suppressMessages(fb_initiate("demo", file.path(many, "fb"), file.path(many, "fcs"), cytometer = "flow"))
+fb@panel$antigen <- fb@panel$fcs_colname
+fb <- suppressMessages(fb_tr_set_params(fb, "asinh", 500, overwrite = TRUE))
+fb@options$do_compensate <- FALSE
+invisible(fb_write(fb))
+first_fb_dir <- fb_dir
+fb_dir <- file.path(many, "fb")
+res <- answer(function(s) { s$cofactor[] <- 300; s })
+out <- render_step("all", result = res)
+check(is.null(out$error), paste("render all:", out$error))
+drawn <- sub("[.]png$", "", list.files(file.path(out$step, "reports", "figures")))
+check(length(res$changed) == 8 && setequal(drawn, res$changed), "a view for each of the changed channels")
+fb_dir <- first_fb_dir
 
 # ---- nothing changed
 out <- render_step("same", result = answer(function(s) s))
