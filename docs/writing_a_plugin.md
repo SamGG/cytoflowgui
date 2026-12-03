@@ -49,6 +49,15 @@ File fields come from `self.input_picker("<param>")`, for a `param` declared in 
 `self.setting(key)` and `self.set_setting(key, value)` remember a value per plugin. Reusable widgets are in
 `cytoflowgui.widgets`.
 
+**Columns of the metadata.** `services/metatable.read_table(xlsx, "pheno")` reads a sheet. `ColumnCombo` (one
+column, editable: a name can be typed) and `ColumnSelector` (a list) offer its columns; both take `exclude=("PAR",)`
+(names not offered) and `include_regex="^cell"` (only the names it finds, ignoring case), and `ColumnCombo` takes
+`numeric_only` and `allow_empty`. To propose again the columns that the user chose in this workspace, whichever the
+plugin: call `self.propose_column(combo, "batch", "batch")` (role, default) at the end of `build_ui` and after the
+table is loaded, and implement `remember_choices()` with `self.remember_column("batch", combo.text())`: the core calls
+it once a step has started. The roles in use are `batch`, `condition` and `count`; the memory is
+`.cytoflow/memory.json` of the workspace. Needs the app 0.13.0.
+
 ### script.Rmd
 
 The YAML `params:` has exactly `params_file: ""`. The first chunk reads the parameters and loads the shared

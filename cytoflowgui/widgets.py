@@ -267,15 +267,37 @@ def describe_column(table, name: str) -> str:
     return f"{text}\n{shown}" if shown else text
 
 
+def compile_include(include_regex: str):
+    """The compiled pattern of `include_regex` (None when empty). ValueError with a readable message when wrong."""
+    if not include_regex or not include_regex.strip():
+        return None
+    try:
+        return re.compile(include_regex.strip(), re.IGNORECASE)
+    except re.error as e:
+        raise ValueError(f"Invalid include_regex '{include_regex}': {e}") from None
+
+
+def column_listed(name: str, exclude: Sequence[str] = (), include=None) -> bool:
+    """Whether a column is offered: not in `exclude` (ignoring case), and, when `include` (a compiled pattern from
+    `compile_include`) is given, found in the name by it (a search, ignoring case: '^TOT' or 'count|TOT')."""
+    if name.strip().lower() in {e.strip().lower() for e in exclude}:
+        return False
+    return include is None or include.search(name) is not None
+
+
 class ColumnCombo(QComboBox):
     """Choice of one column of a sheet of a flowBunch's metadata, in a form. Editable: a name can be typed when
     the table is not available, and a name that is not in the list is kept. Used like a line edit
     (`text()`, `setText()`); `editTextChanged` tells that it changed. `numeric_only` lists the columns holding
-    numbers; `allow_empty` adds an empty choice (no column). The tooltip of a column gives its values."""
+    numbers; `allow_empty` adds an empty choice (no column). `exclude` lists column names that are not offered
+    (ignoring case) and `include_regex`, when not empty, keeps only the columns whose name it finds (ignoring
+    case). They only filter the list: a name can still be typed. The tooltip of a column gives its values."""
 
-    def __init__(self, parent=None, numeric_only: bool = False, allow_empty: bool = False):
+    def __init__(self, parent=None, numeric_only: bool = False, allow_empty: bool = False,
+                 exclude: Sequence[str] = (), include_regex: str = ""):
         super().__init__(parent)
         self.numeric_only, self.allow_empty = numeric_only, allow_empty
+        self.exclude, self.include = tuple(exclude), compile_include(include_regex)
         self.table = None
         self.setEditable(True)
         self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -291,6 +313,8 @@ class ColumnCombo(QComboBox):
             self.addItem("")
         for name in (table.columns if table is not None else []):
             if self.numeric_only and not table.is_numeric(name):
+                continue
+            if not column_listed(name, self.exclude, self.include):
                 continue
             self.addItem(name)
             self.setItemData(self.count() - 1, describe_column(table, name), Qt.ItemDataRole.ToolTipRole)
@@ -314,15 +338,18 @@ class ColumnSelector(QWidget):
     """List of the columns of one sheet of a flowBunch's metadata (see `services.metatable`).
 
     `multi=False`: one column at a time (click to choose); `multi=True`: click toggles. Columns named in
-    `protected` (for instance `file_name`) are left out of the list, so they cannot be chosen. The tooltip of a
+    `protected` (for instance `file_name`) are left out of the list, so they cannot be chosen; so are those in
+    `exclude`, and, when `include_regex` is not empty, those whose name it does not find (ignoring case). The tooltip of a
     column gives its number of different values, its empty cells and a few examples. Reusable by any plugin.
     """
     changed = Signal()
 
-    def __init__(self, parent=None, multi: bool = False, protected: Sequence[str] = (), rows: int = 6):
+    def __init__(self, parent=None, multi: bool = False, protected: Sequence[str] = (), rows: int = 6,
+                 exclude: Sequence[str] = (), include_regex: str = ""):
         super().__init__(parent)
         self.multi = multi
         self.protected = {p.lower() for p in protected}
+        self.exclude, self.include = tuple(exclude), compile_include(include_regex)
         self.table = None
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection if multi
@@ -353,7 +380,7 @@ class ColumnSelector(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for name in (table.columns if table is not None else []):
-            if name.lower() in self.protected:
+            if name.lower() in self.protected or not column_listed(name, self.exclude, self.include):
                 continue
             li = QListWidgetItem(name)
             li.setToolTip(self._describe(name))

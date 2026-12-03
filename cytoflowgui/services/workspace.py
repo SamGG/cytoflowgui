@@ -22,6 +22,7 @@ MARKER_DIR = ".cytoflow"
 WORKSPACE_FILE = "workspace.json"
 LOCK_FILE = "lock.json"
 REGISTRY_FILE = "steps.tsv"
+MEMORY_FILE = "memory.json"
 SCHEMA = 1
 MAX_RECENT = 10
 
@@ -109,6 +110,37 @@ class Workspace:
     @property
     def registry_path(self) -> Path:
         return self.root / REGISTRY_FILE
+
+    # ---- what the plugins remember for this workspace (names of columns, ...), shared by all plugins
+    def remembered(self, key: str, default: str = "") -> str:
+        """A text remembered in this workspace (`.cytoflow/memory.json`); `default` when none or unreadable."""
+        try:
+            data = json.loads((self.marker_dir / MEMORY_FILE).read_text(encoding="utf-8"))
+            value = data.get(key) if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            return default
+        return value if isinstance(value, str) and value else default
+
+    def remember(self, key: str, value: str) -> None:
+        """Remember a text (an empty one forgets the key). Nothing is written in a read-only workspace; a file
+        that cannot be written is not an error: it is only a convenience."""
+        if self.read_only:
+            return
+        path = self.marker_dir / MEMORY_FILE
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if value:
+            data[key] = value
+        else:
+            data.pop(key, None)
+        try:
+            _write_json_atomic(path, data)
+        except OSError:
+            pass
 
     def drafts_dir(self, plugin_id: str) -> Path:
         """Where the drafts of a plugin are kept (see services/drafts.py); not created here."""

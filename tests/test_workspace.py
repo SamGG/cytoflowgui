@@ -96,3 +96,37 @@ def test_recent_list(tmp_path):
     assert str(dirs[5].resolve()) not in W.recent_workspaces()
     W.clear_recent()
     assert W.recent_workspaces() == []
+
+
+# ---- what the plugins remember in a workspace
+def test_remembered_values_are_kept_in_the_workspace(tmp_path):
+    ws = W.Workspace.create(tmp_path / "w")
+    assert ws.remembered("columns/batch") == "" and ws.remembered("columns/batch", "x") == "x"
+    ws.remember("columns/batch", "run")
+    ws.remember("columns/condition", "group")
+    assert ws.remembered("columns/batch") == "run"
+    again = W.Workspace.open(tmp_path / "w", take_over=True)
+    assert again.remembered("columns/condition") == "group"           # kept on disk, per workspace
+    again.remember("columns/batch", "")                                # an empty text forgets the key
+    assert again.remembered("columns/batch") == "" and again.remembered("columns/condition") == "group"
+    assert not list((tmp_path / "w" / ".cytoflow").glob("*.tmp"))
+    again.close()
+    other = W.Workspace.create(tmp_path / "w2")
+    assert other.remembered("columns/condition") == ""                 # another workspace knows nothing
+
+
+def test_a_corrupt_memory_file_is_ignored_and_replaced(tmp_path):
+    ws = W.Workspace.create(tmp_path / "w")
+    mem = tmp_path / "w" / ".cytoflow" / "memory.json"
+    for bad in ("not json", "[1, 2]", '{"columns/batch": 3}'):
+        mem.write_text(bad, encoding="utf-8")
+        assert ws.remembered("columns/batch") == ""
+    ws.remember("columns/batch", "run")
+    assert json.loads(mem.read_text(encoding="utf-8")) == {"columns/batch": "run"}
+
+
+def test_nothing_is_remembered_in_a_read_only_workspace(tmp_path):
+    W.Workspace.create(tmp_path / "w").close()
+    ro = W.Workspace.open(tmp_path / "w", read_only=True)
+    ro.remember("columns/batch", "run")
+    assert not (tmp_path / "w" / ".cytoflow" / "memory.json").exists()

@@ -151,6 +151,39 @@ class ToolPlugin(QWidget):
         ws = self.ctx.workspace if self.ctx else None
         return Drafts(ws, self.manifest.id) if ws else None
 
+    # ---- column names remembered in the workspace, shared by the plugins
+    def remembered_column(self, role: str) -> str:
+        """The column chosen for `role` ('batch', 'condition', 'count', ...) in the last step run in this
+        workspace by any plugin; '' when none (or no workspace)."""
+        ws = self.ctx.workspace if self.ctx else None
+        return ws.remembered(f"columns/{role}") if ws else ""
+
+    def remember_column(self, role: str, name: str) -> None:
+        """Remember the column chosen for `role`, to propose it again in this workspace. An empty name is
+        ignored. Call it from `remember_choices`."""
+        ws = self.ctx.workspace if self.ctx else None
+        if ws and name and name.strip():
+            ws.remember(f"columns/{role}", name.strip())
+
+    def propose_column(self, combo, role: str, default: str) -> None:
+        """Put the column remembered for `role` in a `ColumnCombo` that still holds `default`, when the list
+        has it (or there is no list). Call it at the end of `build_ui` and after the table is loaded."""
+        proposed = getattr(combo, "_proposed", "")
+        if proposed and combo.text() == proposed and combo.table is not None and proposed not in combo.columns():
+            combo.setText(default)                  # proposed before the table was known, and this one lacks it
+            combo._proposed = ""
+        name = self.remembered_column(role)
+        if not name or combo.text() != default or name == default:
+            return
+        if combo.table is not None and name not in combo.columns():
+            return
+        combo.setText(name)
+        combo._proposed = name
+
+    def remember_choices(self) -> None:
+        """Called once a step has started: remember what should be proposed again (see `remember_column`).
+        Does nothing by default."""
+
     @property
     def supports_rerun(self) -> bool:
         return type(self).apply_parameters is not ToolPlugin.apply_parameters
@@ -243,5 +276,6 @@ class ToolPlugin(QWidget):
         except RunError as e:
             return self._warn("Cannot start the step", str(e))
         self._rerun_of = ""
+        self.remember_choices()
         self.run_btn.setEnabled(False)         # avoid an accidental double click: runs are concurrent
         QTimer.singleShot(1500, lambda: self.run_btn.setEnabled(True))

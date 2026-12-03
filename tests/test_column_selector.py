@@ -110,3 +110,41 @@ def test_combo_numeric_only_and_empty_choice(make, table):
     c.editTextChanged.connect(seen.append)
     c.setText(" x ")
     assert c.text() == "x" and seen
+
+
+# ---- exclude and include_regex: filter what the lists offer
+def test_the_selector_hides_excluded_and_not_included_columns(make, table):
+    s = make(exclude=("NOTE", " file_name "))                  # ignoring case and spaces
+    s.set_table(table)
+    assert s.columns() == ["batch", "dose"]
+    s = make(include_regex="^(b|d)")
+    s.set_table(table)
+    assert s.columns() == ["batch", "dose"]
+    s = make(include_regex="BATCH|note", exclude=["note"])      # a search, ignoring case; exclude wins
+    s.set_table(table)
+    assert s.columns() == ["batch"]
+    assert s.set_selected(["note"]) == ["note"]                 # hidden: reported as not found
+
+
+def test_the_combo_hides_excluded_and_not_included_columns_but_accepts_typed_names(make, table):
+    from cytoflowgui.widgets import ColumnCombo
+    c = ColumnCombo(exclude=("file_name", "dose"))
+    c.set_table(table)
+    assert c.columns() == ["batch", "note"]
+    c = ColumnCombo(numeric_only=True, include_regex="^d", exclude=("dose",))
+    c.set_table(table)
+    assert c.columns() == []
+    c = ColumnCombo(include_regex="o")
+    c.set_table(table)
+    assert c.columns() == ["dose", "note"]
+    c.setText("file_name")                                       # filtered out of the list, still allowed
+    c.set_table(table)
+    assert c.text() == "file_name"
+
+
+def test_an_invalid_include_regex_is_refused_with_a_message(make):
+    from cytoflowgui.widgets import ColumnCombo
+    with pytest.raises(ValueError, match="Invalid include_regex"):
+        ColumnCombo(include_regex="(")
+    with pytest.raises(ValueError, match="Invalid include_regex"):
+        make(include_regex="[a")
