@@ -40,7 +40,7 @@ def test_manifest_is_valid():
     assert [(i.param, i.folder, i.lineage) for i in m.inputs] == [
         ("flowbunch_dir", True, True), ("meta_file", False, False)]
     assert {"cytoElements", "knitr", "jsonlite"} <= set(m.requires_r)
-    assert m.r_min["cytoElements"] == "0.1.2" and m.min_app == "0.13.0"
+    assert m.r_min["cytoElements"] == "0.1.4" and m.min_app == "0.13.0"
 
 
 def test_the_script_reads_the_parameters_the_form_writes():
@@ -49,7 +49,7 @@ def test_the_script_reads_the_parameters_the_form_writes():
     assert re.search(r"params:\s+params_file:", script) and "footer.Rmd" in script
     for key in ("flowbunch_dir", "meta_file", "data_dir", "helpers_dir"):
         assert f"cfg${key}" in script
-    for fn in ("fb_open", "fb_read_meta", "fb_diff_table", "fb_write", "fb_resolve_fcs"):
+    for fn in ("fb_open", "fb_meta_restore", "fb_write", "fb_resolve_fcs"):
         assert fn in script
     assert "cfg$draft" in script
     # a green or red verdict opens the report, and a non-compliant draft writes nothing (the step does not fail)
@@ -98,7 +98,7 @@ def test_check_pattern_messages():
     assert g.check_pattern(r"(\d)", 1) is None
 
 
-@pytest.mark.parametrize("name", ["file_name", "sample_id", "PAR", "TOT", "DATE", "BTIM", "ETIM",
+@pytest.mark.parametrize("name", ["file_name", "sample_id", "file_no", "PAR", "TOT", "DATE", "BTIM", "ETIM",
                                   "acq_datetime", "acq_date", "tot", "Acq_Date"])
 def test_the_columns_of_the_fcs_files_cannot_be_replaced(name):
     g = _load()
@@ -224,6 +224,12 @@ def test_removing_columns_keeps_the_needed_ones(ws_tool):
     from cytoflowgui.services import metatable
     with pytest.raises(metatable.MetaError, match="needed"):
         metatable.drop_column(tool.meta_file.path(), "pheno", "sample_id", protected=("file_name", "sample_id"))
+
+
+def test_some_columns_of_the_fcs_files_can_be_removed_but_not_those_of_the_events():
+    g = _load()
+    assert set(g.PROTECTED) - set(g.KEPT) == {"PAR", "DATE", "BTIM", "ETIM"}
+    assert {"file_name", "sample_id", "file_no", "TOT", "acq_datetime", "acq_date"} == set(g.KEPT)
 
 
 def test_restart_gives_the_original_back(ws_tool):
