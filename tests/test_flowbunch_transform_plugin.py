@@ -93,6 +93,25 @@ def test_every_parameter_of_the_form_is_used(tool):
     assert "report_only_from_here()" in rmd
 
 
+def test_the_layout_of_the_editor():
+    app = (PLUGIN / "app" / "app.R").read_text(encoding="utf-8")
+    assert "log_cofactor" not in app and "sliderInput" not in app
+    assert app.index('"Apply to all channels"') < app.index('"Suggest for all channels"')
+    assert app.index('actionButton("cancel"') < app.index('actionButton("apply"') < app.index("sidebarLayout")
+    # the table is updated in place, so that the order chosen by the user is kept
+    assert "DT::replaceData(" in app and "resetPaging = FALSE" in app
+    assert "isolate(state())" in app
+
+
+def test_cofactors_have_no_decimals_and_the_report_plot_grows_with_the_channels():
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    app = (PLUGIN / "app" / "app.R").read_text(encoding="utf-8")
+    assert '"cofactor_before", "cofactor_after"), digits = 0)' in rmd
+    assert '"cofactor", "suggested"), digits = 0)' in app
+    assert "fig.height=plot_height" in rmd and "PLOT_HEIGHT_PER_CHANNEL * length(shown)" in rmd
+    assert "head(shown" not in rmd and "head(compare" not in rmd      # every changed channel
+
+
 def test_the_app_follows_the_contract():
     app = (PLUGIN / "app" / "app.R").read_text(encoding="utf-8")
     assert "cytoflow_protect_ui(" in app and "cytoflow_cfg()" in app
@@ -203,7 +222,11 @@ big <- data.frame(CD3 = seq_len(1000))
 df <- tr_plot_data(big, rep("g", 1000), "CD3", list(method = "none", cofactor = 1),
                    list(method = "none", cofactor = 1), max_points = 100)
 check(sum(df$version == "New") == 100 && min(df$value) == 1 && max(df$value) == 1000, "evenly thinned")
-p <- tr_plot(df, "CD3")
+check(identical(tr_label(c("FL1-A", "FL2-A", "FL3-A"), c("CD3", "", NA)),
+                c("CD3 (FL1-A)", "FL2-A", "FL3-A")), "labels of the channels")
+shown <- tr_table_data(s, c(CD3 = 10, CD4 = NA))
+check(identical(shown$channel, s$channel) && identical(shown$suggested, c(10, NA)), "rows of the table")
+p <- tr_plot(df, "CD3 (FL1-A)")
 check(inherits(p, "ggplot"), "a plot")
 cat("ALL OK\\n")
 '''
@@ -235,10 +258,17 @@ cytoflow_finish <- function(result = list(), status = c("applied", "cancelled"))
   answers[[length(answers) + 1]] <<- list(result = result, status = match.arg(status))
 }
 
+# in the browser the channel list is empty when the page opens: the table must be drawn all the same
+testServer(shinyAppDir(file.path(plugin, "app")), {
+  session$setInputs(channel = "")
+  drawn <- tryCatch(!is.null(output$table), error = function(e) FALSE)
+  check(drawn, "the table is drawn before a channel is chosen")
+})
+
 testServer(shinyAppDir(file.path(plugin, "app")), {
   check(nrow(state()) == 2 && identical(state()$channel, c("CD3", "CD4")), "two marker channels")
   check(all(state()$method == "asinh" & state()$cofactor == 500), "the transformations of the flowBunch")
-  session$setInputs(channel = "CD3", method = "asinh", cofactor = 500, log_cofactor = log10(500), group = "")
+  session$setInputs(channel = "CD3", method = "asinh", cofactor = 500, group = "")
   # a cofactor typed for the channel
   session$setInputs(cofactor = 321)
   check(state()$cofactor[1] == 321 && state()$cofactor[2] == 500, "only CD3 changed")
