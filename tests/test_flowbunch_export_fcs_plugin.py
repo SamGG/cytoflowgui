@@ -88,7 +88,7 @@ def test_default_parameters(tool):
     p = tool.collect_parameters()
     assert p["counts_col"] == "sampling_counts_run1" and p["by"] == "all"
     assert p["batch_col"] == "batch" and p["cond_col"] == "condition"
-    assert p["annotate"] is None and p["seed"] is None and p["transform"] is False
+    assert p["annotate"] == ["condition", "batch"] and p["seed"] is None and p["transform"] is False
 
 
 def test_parameters_round_trip_and_open_the_advanced_section(tool):
@@ -133,3 +133,109 @@ def test_the_call_of_the_script_matches_the_r_function():
     assert {"counts_col", "outdir", "by", "annotate", "seed", "transform", "astrolabe_dir"} <= set(given)
     assert given["counts_col"] == "cfg$counts_col" and given["by"] == "cfg$by"
     assert given["annotate"] == "cfg$annotate" and given["seed"] == "seed"
+
+
+# ---- the columns of the pheno table are listed, and the batch and condition remembered
+def _write_meta(path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "pheno"
+    ws.append(["file_name", "PAR", "sampling_counts_run1", "run", "group", "note"])
+    ws.append(["a.fcs", 12, 100, "r1", "g1", "x"])
+    wb.save(path)
+
+
+def test_the_columns_are_listed_from_the_pheno_table(tool, tmp_path):
+    assert "not found" in tool.columns_note.text() and tool.table is None        # no xlsx: names are typed
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert "1 files" in tool.columns_note.text()
+    assert tool.counts_col.columns() == ["sampling_counts_run1"]                # numbers only, and not PAR
+    everything = ["file_name", "PAR", "sampling_counts_run1", "run", "group", "note"]
+    assert tool.batch_col.columns() == tool.cond_col.columns() == everything
+    assert tool.batch_col.itemText(0) == ""                                      # a level can be turned off
+    assert tool.counts_col.text() == "sampling_counts_run1"                      # a typed name is kept
+    assert tool.batch_col.text() == "batch" and tool.cond_col.text() == "condition"
+    tool.batch_col.setCurrentIndex(tool.batch_col.findText("run"))
+    tool.cond_col.setText("")
+    p = tool.collect_parameters()
+    assert p["batch_col"] == "run" and p["cond_col"] is None and tool.validate() is None
+
+
+def test_the_batch_and_condition_of_the_workspace_are_proposed(tool, tmp_path):
+    from cytoflowgui.services.workspace import Workspace
+    from cytoflowgui.api import ToolContext
+    ws = Workspace.create(tmp_path / "ws")
+    ws.remember("columns/batch", "run")
+    ws.remember("columns/condition", "group")
+    tool.ctx = ToolContext(lambda: ws, None)
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert (tool.batch_col.text(), tool.cond_col.text()) == ("run", "group")
+    tool.batch_col.setText("note")
+    tool.remember_choices()
+    assert ws.remembered("columns/batch") == "note" and ws.remembered("columns/count") == ""   # not the sampling counts
+    ws.close()
+
+
+def test_the_columns_appended_are_chosen_among_the_columns(tool, tmp_path):
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert "run" in tool.annotate.columns() and tool.annotate.button.isEnabled()
+    assert tool.collect_parameters()["annotate"] == []             # the table has no "batch" or "condition"
+    tool.annotate.setText("group run")                                           # no column holds a space
+    assert tool.collect_parameters()["annotate"] == ["group", "run"] and tool.validate() is None
+    tool.annotate.setText("run, file_no")
+    assert "always appended" in tool.validate()
+    assert tool.apply_parameters({"flowbunch_dir": str(tmp_path), "counts_col": "n", "annotate": ["note", "run"]}) == []
+    assert tool.annotate.text() == "note, run"
+
+
+def test_the_columns_appended_are_filled_with_the_condition_and_batch_columns(tool, tmp_path):
+    assert tool.annotate.text() == "condition, batch"                       # condition first
+    assert tool.collect_parameters()["annotate"] == ["condition", "batch"]
+    _write_meta(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    assert tool.annotate.text() == ""                                       # the table has neither
+    tool.batch_col.setText("run")
+    assert tool.annotate.text() == "run"
+    tool.cond_col.setText("group")
+    assert tool.collect_parameters()["annotate"] == ["group", "run"]
+    tool.batch_col.setText("")                                              # no batch column: not appended
+    assert tool.collect_parameters()["annotate"] == ["group"]
+    tool.batch_col.setText("run")
+    tool.annotate.setText("run")                                            # condition removed: not appended
+    tool.cond_col.setText("note")
+    assert tool.collect_parameters()["annotate"] == ["run"]
+
+
+def test_an_emptied_list_appends_nothing_and_stays_empty(tool, tmp_path):
+    tool.annotate.setText("")
+    assert tool.collect_parameters()["annotate"] == []
+    tool.cond_col.setText("group")
+    tool.batch_col.setText("run")
+    assert tool.annotate.text() == "" and tool.collect_parameters()["annotate"] == []
+    tool.annotate.setText("group, run")                                     # as it would be filled: follows again
+    tool.batch_col.setText("")
+    assert tool.annotate.text() == "group"
+
+
+def test_a_rerun_keeps_the_saved_list_even_empty(tool, tmp_path):
+    _write_meta(tmp_path / "one-meta.xlsx")
+    base = {"flowbunch_dir": str(tmp_path), "counts_col": "n", "batch_col": "run", "cond_col": "group"}
+    assert tool.apply_parameters({**base, "annotate": []}) == []
+    assert tool.annotate.text() == "" and tool.collect_parameters()["annotate"] == []
+    assert tool.apply_parameters({**base, "annotate": ["note"]}) == []
+    assert tool.collect_parameters()["annotate"] == ["note"] and tool.advanced.toggle.isChecked()
+    assert tool.apply_parameters({**base, "annotate": None}) == []           # an older step: filled
+    assert tool.collect_parameters()["annotate"] == ["group", "run"]
+
+
+def test_the_script_reads_an_empty_list_as_no_column():
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert "cfg$annotate <- character(0)" in rmd

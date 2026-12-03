@@ -52,7 +52,8 @@ File fields come from `self.input_picker("<param>")`, for a `param` declared in 
 **Columns of the metadata.** `services/metatable.read_table(xlsx, "pheno")` reads a sheet. `ColumnCombo` (one
 column, editable: a name can be typed) and `ColumnSelector` (a list) offer its columns; both take `exclude=("PAR",)`
 (names not offered) and `include_regex="^cell"` (only the names it finds, ignoring case), and `ColumnCombo` takes
-`numeric_only` and `allow_empty`. To propose again the columns that the user chose in this workspace, whichever the
+`numeric_only` and `allow_empty`. `ColumnListEdit` takes several names, typed with completion or ticked in a
+dialog (`selected()`, `set_selected()`). To propose again the columns that the user chose in this workspace, whichever the
 plugin: call `self.propose_column(combo, "batch", "batch")` (role, default) at the end of `build_ui` and after the
 table is loaded, and implement `remember_choices()` with `self.remember_column("batch", combo.text())`: the core calls
 it once a step has started. The roles in use are `batch`, `condition` and `count`; the memory is

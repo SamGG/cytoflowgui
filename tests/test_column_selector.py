@@ -148,3 +148,87 @@ def test_an_invalid_include_regex_is_refused_with_a_message(make):
         ColumnCombo(include_regex="(")
     with pytest.raises(ValueError, match="Invalid include_regex"):
         make(include_regex="[a")
+
+
+# ---- ColumnListEdit: several columns, typed or ticked in a dialog
+@pytest.fixture
+def spaced():
+    return Table("pheno", ["batch", "my column", "note"], [("b1", "x", None)])
+
+
+def test_names_are_split_on_separators_and_on_spaces_only_when_safe(table, spaced):
+    from cytoflowgui.widgets import split_names
+    assert split_names(" a, b;c\nd,a ") == ["a", "b", "c", "d"]
+    assert split_names("my column") == ["my column"]                       # columns unknown: one name
+    assert split_names("batch dose", table.columns) == ["batch", "dose"]    # no column holds a space
+    assert split_names("batch, my dose", table.columns) == ["batch", "my dose"]   # a comma: spaces are kept
+    assert split_names("my column", spaced.columns) == ["my column"]
+
+
+def test_the_list_edit_offers_filtered_columns_and_marks_unknown_names(make, table):
+    from cytoflowgui.widgets import ColumnListEdit
+    e = ColumnListEdit(exclude=("file_name",))
+    assert not e.button.isEnabled() and e.selected() == []
+    e.setText("anything")
+    assert e.unknown() == []                                              # no table: no check
+    e.set_table(table)
+    assert e.columns() == ["batch", "dose", "note"] and e.button.isEnabled()
+    assert e.text() == "anything" and e.unknown() == ["anything"]
+    assert "Not in the table: anything" in e.edit.toolTip() and e.edit.styleSheet()
+    e.setToolTip("help")
+    e.setText("BATCH, file_name")                                          # in the table, whatever the filter
+    assert e.unknown() == [] and e.edit.toolTip() == "help" and not e.edit.styleSheet()
+    assert e.set_selected(["Dose", "gone"]) == ["gone"] and e.selected() == ["dose", "gone"]
+    numbers = ColumnListEdit(numeric_only=True, include_regex="^d|name")
+    numbers.set_table(table)
+    assert numbers.columns() == ["dose"]
+
+
+def test_completion_is_of_the_name_being_typed(make, table):
+    from cytoflowgui.widgets import ColumnListEdit
+    e = ColumnListEdit()
+    e.set_table(table)
+    for typed, expected in (("bat", "batch"), ("note, DOS", "note, dose"), ("note;no", "note; note")):
+        e.edit.setText(typed)
+        e.completer.setCompletionPrefix(typed)
+        assert e.completer.setCurrentRow(0)
+        assert e.completer.currentCompletion() == expected        # what the field becomes
+
+
+def test_the_dialog_keeps_the_order_and_filters(make, table):
+    from PySide6.QtCore import Qt
+    from cytoflowgui.widgets import ColumnPickDialog
+    d = ColumnPickDialog(["file_name", "batch", "dose", "note"], ["note", "gone", "batch"], table)
+    assert d.chosen() == ["note", "gone", "batch"]
+    d.list.item(2).setCheckState(Qt.CheckState.Checked)                    # dose: added at the end
+    d.list.item(1).setCheckState(Qt.CheckState.Unchecked)                  # batch: removed
+    assert d.chosen() == ["note", "gone", "dose"]
+    d.filter.setText("O")
+    assert [d.list.item(i).text() for i in range(4) if not d.list.item(i).isHidden()] == ["dose", "note"]
+    d.none_btn.click()                                                     # only the shown ones
+    assert d.chosen() == ["gone"]
+    d.filter.setText("")
+    d.all_btn.click()
+    assert d.chosen() == ["note", "gone", "batch", "file_name", "dose"] and "4 of 4" in d.info.text()   # first order
+
+
+def test_choose_writes_the_ticked_columns_back(make, table, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDialog
+    from cytoflowgui.widgets import ColumnListEdit, ColumnPickDialog
+    e = ColumnListEdit()
+    e.set_table(table)
+    e.setText("Note")
+
+    def tick(dlg):
+        dlg.list.item(1).setCheckState(Qt.CheckState.Checked)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ColumnPickDialog, "exec", tick)
+    seen = []
+    e.changed.connect(lambda: seen.append(1))
+    e.choose()
+    assert e.text() == "note, batch" and seen
+    monkeypatch.setattr(ColumnPickDialog, "exec", lambda dlg: QDialog.DialogCode.Rejected)
+    e.choose()
+    assert e.text() == "note, batch"

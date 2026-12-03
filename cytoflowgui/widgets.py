@@ -5,11 +5,11 @@ import re
 from pathlib import Path
 from typing import Callable, Sequence
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QStringListModel, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from .services.settings import plugins_dir, settings
@@ -435,3 +435,206 @@ class ColumnSelector(QWidget):
             self.info.setText(f"{len(self.selected())} of {total} column(s) selected, {self.table.n_rows} row(s)")
         else:
             self.info.setText(f"{total} column(s), {self.table.n_rows} row(s)")
+
+
+# ---------------------------------------------------------------- several columns, typed or clicked
+def split_names(text: str, known: Sequence[str] = ()) -> list[str]:
+    """The names in a text, without duplicates, in order. Separated by commas, semicolons or new lines. A space
+    separates names only when the text holds none of those, the columns are known (`known`, from the table) and
+    none of them has a space in its name (columns come from Excel headers, and 'my column' is one name)."""
+    if re.search(r"[,;\n]", text) or not known or any(" " in k.strip() for k in known):
+        parts = re.split(r"[,;\n]+", text)
+    else:
+        parts = text.split()
+    out: list[str] = []
+    for part in parts:
+        part = part.strip()
+        if part and part not in out:
+            out.append(part)
+    return out
+
+
+class _TokenCompleter(QCompleter):
+    """Completes the name being typed (after the last separator), not the whole line."""
+
+    @staticmethod
+    def _cut(text: str) -> int:
+        return max(text.rfind(","), text.rfind(";"))
+
+    def splitPath(self, path: str) -> list[str]:
+        return [path[self._cut(path) + 1:].strip()]
+
+    def pathFromIndex(self, index) -> str:
+        chosen = super().pathFromIndex(index)
+        text = self.widget().text()
+        cut = self._cut(text)
+        return (text[:cut + 1] + " " if cut >= 0 else "") + chosen
+
+
+class ColumnPickDialog(QDialog):
+    """Tick columns in a list, with a filter box. `chosen()` keeps the order of `selected` and adds the newly
+    ticked columns at the end; the names of `selected` that are not in the list are kept."""
+
+    def __init__(self, columns: Sequence[str], selected: Sequence[str] = (), table=None, parent=None,
+                 title: str = "Choose the columns"):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(360, 420)
+        self.initial = list(selected)
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText("Filter the columns")
+        self.filter.setClearButtonEnabled(True)
+        self.list = QListWidget()
+        for name in columns:
+            li = QListWidgetItem(name)
+            li.setFlags(li.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            li.setCheckState(Qt.CheckState.Checked if name in self.initial else Qt.CheckState.Unchecked)
+            if table is not None:
+                li.setToolTip(describe_column(table, name))
+            self.list.addItem(li)
+        self.all_btn, self.none_btn = QPushButton("All shown"), QPushButton("None shown")
+        self.info = QLabel()
+        self.info.setStyleSheet("color: gray")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        row = QHBoxLayout()
+        row.addWidget(self.all_btn)
+        row.addWidget(self.none_btn)
+        row.addWidget(self.info, 1)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.filter)
+        lay.addWidget(self.list, 1)
+        lay.addLayout(row)
+        lay.addWidget(buttons)
+        self.filter.textChanged.connect(self._apply_filter)
+        self.all_btn.clicked.connect(lambda: self._set_shown(Qt.CheckState.Checked))
+        self.none_btn.clicked.connect(lambda: self._set_shown(Qt.CheckState.Unchecked))
+        self.list.itemChanged.connect(lambda _: self._update_info())
+        self.list.itemDoubleClicked.connect(self._toggle)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self._update_info()
+
+    def _items(self):
+        return [self.list.item(i) for i in range(self.list.count())]
+
+    def _apply_filter(self, text: str) -> None:
+        key = text.strip().lower()
+        for li in self._items():
+            li.setHidden(bool(key) and key not in li.text().lower())
+
+    def _set_shown(self, state) -> None:
+        for li in self._items():
+            if not li.isHidden():
+                li.setCheckState(state)
+
+    def _toggle(self, li) -> None:
+        li.setCheckState(Qt.CheckState.Unchecked if li.checkState() == Qt.CheckState.Checked
+                         else Qt.CheckState.Checked)
+
+    def _update_info(self) -> None:
+        n = sum(li.checkState() == Qt.CheckState.Checked for li in self._items())
+        self.info.setText(f"{n} of {self.list.count()} selected")
+
+    def chosen(self) -> list[str]:
+        listed = {li.text() for li in self._items()}
+        ticked = {li.text() for li in self._items() if li.checkState() == Qt.CheckState.Checked}
+        kept = [n for n in self.initial if n in ticked or n not in listed]
+        return kept + [li.text() for li in self._items() if li.text() in ticked and li.text() not in kept]
+
+
+class ColumnListEdit(QWidget):
+    """Several columns of a sheet of a flowBunch's metadata, in a form: a line of names separated by commas, with
+    completion of the name being typed, and a 'Choose…' button that opens a list to tick (see `ColumnPickDialog`).
+    `exclude`, `include_regex` and `numeric_only` filter what is offered, like `ColumnCombo`; a name can still be
+    typed, and one the table does not have is marked in red (the xlsx may differ from the snapshot)."""
+    changed = Signal()
+
+    def __init__(self, parent=None, numeric_only: bool = False, exclude: Sequence[str] = (),
+                 include_regex: str = ""):
+        super().__init__(parent)
+        self.numeric_only = numeric_only
+        self.exclude, self.include = tuple(exclude), compile_include(include_regex)
+        self.table = None
+        self._tip = ""
+        self._model = QStringListModel(self)
+        self.completer = _TokenCompleter(self._model, self)
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.edit = QLineEdit()
+        self.edit.setCompleter(self.completer)
+        self.edit.setClearButtonEnabled(True)
+        self.button = QPushButton("Choose…")
+        self.button.setToolTip("Tick the columns in a list")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.edit, 1)
+        lay.addWidget(self.button)
+        self.edit.textChanged.connect(self._on_text)
+        self.button.clicked.connect(self.choose)
+        self._update_state()
+
+    # ---- content
+    def set_table(self, table) -> None:
+        """List the columns of a `metatable.Table` (None empties the list). The text is kept."""
+        self.table = table
+        names = []
+        for name in (table.columns if table is not None else []):
+            if self.numeric_only and not table.is_numeric(name):
+                continue
+            if column_listed(name, self.exclude, self.include):
+                names.append(name)
+        self._model.setStringList(names)
+        self._update_state()
+
+    def columns(self) -> list[str]:
+        return list(self._model.stringList())
+
+    def selected(self) -> list[str]:
+        return split_names(self.edit.text(), self.columns())
+
+    def set_selected(self, names: Sequence[str]) -> list[str]:
+        """Write the names in the field; returns those the list does not have (empty when there is no table)."""
+        listed = {c.lower(): c for c in self.columns()}
+        self.edit.setText(", ".join(listed.get(n.lower(), n) if self.table is not None else n for n in names))
+        return [n for n in names if n.lower() not in listed] if self.table is not None else []
+
+    def text(self) -> str:
+        return self.edit.text().strip()
+
+    def setText(self, text: str) -> None:
+        self.edit.setText(text or "")
+
+    def setPlaceholderText(self, text: str) -> None:
+        self.edit.setPlaceholderText(text)
+
+    def setToolTip(self, text: str) -> None:                      # the field carries it
+        self._tip = text
+        self._update_state()
+
+    def unknown(self) -> list[str]:
+        """The names typed that the table does not have (empty without a table)."""
+        if self.table is None:
+            return []
+        have = {c.lower() for c in self.table.columns}
+        return [n for n in self.selected() if n.lower() not in have]
+
+    # ---- the dialog
+    def choose(self) -> None:
+        listed = {c.lower(): c for c in self.columns()}
+        typed = [listed.get(n.lower(), n) for n in self.selected()]      # 'Batch' ticks 'batch'
+        dlg = ColumnPickDialog(self.columns(), typed, self.table, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.edit.setText(", ".join(dlg.chosen()))
+
+    def _on_text(self, _text: str) -> None:
+        self._update_state()
+        self.changed.emit()
+
+    def _update_state(self) -> None:
+        self.button.setEnabled(bool(self._model.stringList()))
+        bad = self.unknown()
+        self.edit.setStyleSheet("color: #c62828" if bad else "")
+        tip = self._tip
+        if bad:
+            tip = (tip + "\n\n" if tip else "") + "Not in the table: " + ", ".join(bad)
+        self.edit.setToolTip(tip)
