@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-PLUGIN = ROOT / "cytoflowplugins" / "plugins" / "flowbunch_sampling"
+PLUGIN = ROOT / "cytoflowplugins" / "plugins" / "flowbunch_design_sampling"
 R_SOURCE = ROOT / "cytoElements" / "R" / "fb_sampling.R"
 
 pytestmark = pytest.mark.skipif(not PLUGIN.is_dir(), reason="the plugins repository is not next to this one")
