@@ -239,3 +239,69 @@ def test_a_rerun_keeps_the_saved_list_even_empty(tool, tmp_path):
 def test_the_script_reads_an_empty_list_as_no_column():
     rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
     assert "cfg$annotate <- character(0)" in rmd
+
+
+def test_condition_by_batch_needs_both_columns_and_goes_to_the_script(tool):
+    tool.by.setCurrentIndex(tool.by.findData("condition_batch"))
+    assert tool.validate() is None and tool.collect_parameters()["by"] == "condition_batch"
+    tool.batch_col.setText("")
+    assert "needs the batch column" in tool.validate()
+    tool.batch_col.setText("batch")
+    tool.cond_col.setText("")
+    assert "needs the condition column" in tool.validate()
+    assert tool.apply_parameters({"by": "condition_batch"}) is not None
+    assert tool.by.currentData() == "condition_batch"
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert '"condition_batch"' in rmd and "manifest$excluded" in rmd
+
+
+def test_a_note_counts_the_files_that_will_be_left_out(tool, tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "pheno"
+    ws.append(["file_name", "n", "batch", "condition"])
+    for row in (["a.fcs", 10, "b1", "c1"], ["b.fcs", 10, None, "c1"], ["c.fcs", 10, "b1", None],
+                ["d.fcs", 0, None, None]):                          # nothing to draw: not counted
+        ws.append(row)
+    wb.save(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    tool.counts_col.setText("n")
+    assert tool.excluded_note.text() == ""                           # all cells together: nothing left out
+    for by, n in (("batch", 1), ("condition", 1), ("condition_batch", 2)):
+        tool.by.setCurrentIndex(tool.by.findData(by))
+        assert tool.excluded_note.text().startswith(f"{n} file(s)")
+    tool.by.setCurrentIndex(tool.by.findData("file"))
+    assert tool.excluded_note.text() == ""
+
+
+def test_the_exclusion_of_empty_values_is_offered_for_the_groupings_that_use_a_column(tool):
+    tool.exclude_empty.setChecked(True)
+    for by, used in (("all", False), ("batch", True), ("condition", True), ("condition_batch", True),
+                     ("file", False)):
+        tool.by.setCurrentIndex(tool.by.findData(by))
+        assert tool.exclude_empty.isEnabled() is used
+        assert tool.collect_parameters()["exclude_empty"] is used
+    assert tool.apply_parameters({"by": "batch", "exclude_empty": True}) is not None
+    assert tool.collect_parameters()["exclude_empty"] and tool.advanced.toggle.isChecked()
+    tool.apply_parameters({"by": "batch"})                              # an older step: unchecked
+    assert tool.collect_parameters()["exclude_empty"] is False
+
+
+def test_the_note_says_what_happens_to_the_empty_values(tool, tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "pheno"
+    ws.append(["file_name", "n", "batch", "condition"])
+    ws.append(["a.fcs", 10, "NA", "c1"])
+    ws.append(["b.fcs", 10, "b1", "c1"])
+    wb.save(tmp_path / "one-meta.xlsx")
+    tool.flowbunch_dir.edit.setText("")
+    tool.flowbunch_dir.edit.setText(str(tmp_path))
+    tool.counts_col.setText("n")
+    tool.by.setCurrentIndex(tool.by.findData("batch"))
+    assert "1 file(s)" in tool.excluded_note.text() and "NA group" in tool.excluded_note.text()
+    tool.exclude_empty.setChecked(True)
+    assert "left out" in tool.excluded_note.text()
