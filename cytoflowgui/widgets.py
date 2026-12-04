@@ -8,10 +8,12 @@ from typing import Callable, Sequence
 from PySide6.QtCore import Qt, QStringListModel, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTabWidget,
+    QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from .services.preferences import PREFERENCES, preference, set_preference
 from .services.settings import plugins_dir, settings
 from .theme import DEFAULT_THEME, THEMES, apply_theme
 
@@ -110,10 +112,31 @@ class PreferencesDialog(QDialog):
         for key, label in THEMES.items():
             self.theme.addItem(label, key)
         self.theme.setCurrentIndex(max(0, self.theme.findData(str(settings().value("ui/theme", DEFAULT_THEME)))))
-        form = QFormLayout()
-        form.addRow("Rscript executable:", self.rscript)
-        form.addRow("Appearance:", self.theme)
-        form.addRow("Plugins folder:", QLabel(str(plugins_dir())))
+        self.tabs = QTabWidget()
+        general = QFormLayout()
+        general.addRow("Appearance:", self.theme)
+        general.addRow("Plugins folder:", QLabel(str(plugins_dir())))
+        engines = QFormLayout()
+        engines.addRow("Rscript executable:", self.rscript)
+        self.choices: dict[str, QComboBox] = {}            # preference name -> its list
+        heatmap = QGroupBox("MFI heatmap")
+        rows = QFormLayout(heatmap)
+        for name in ("mfi_color_scale", "mfi_color_scaling"):
+            spec = PREFERENCES[name]
+            combo = QComboBox()
+            for value, text in spec.choices.items():
+                combo.addItem(text, value)
+            combo.setCurrentIndex(combo.findData(preference(name)))
+            combo.setToolTip(spec.tooltip)
+            rows.addRow(f"{spec.label}:", combo)
+            self.choices[name] = combo
+        graphs = QVBoxLayout()
+        graphs.addWidget(heatmap)
+        for title, layout in (("General", general), ("Engines", engines), ("Graphs", graphs)):
+            page = QWidget()
+            page.setLayout(layout)
+            self.tabs.addTab(page, title)
+        graphs.addStretch(1)
         ok, cancel = QPushButton("OK"), QPushButton("Cancel")
         ok.setDefault(True)
         ok.clicked.connect(self._save)
@@ -123,7 +146,7 @@ class PreferencesDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(ok)
         lay = QVBoxLayout(self)
-        lay.addLayout(form)
+        lay.addWidget(self.tabs)
         lay.addLayout(row)
 
     def _save(self):
@@ -132,6 +155,8 @@ class PreferencesDialog(QDialog):
         s.setValue("ui/theme", self.theme.currentData())
         apply_theme(self.theme.currentData())
         s.sync()
+        for name, combo in self.choices.items():
+            set_preference(name, combo.currentData())
         self.accept()
 
 

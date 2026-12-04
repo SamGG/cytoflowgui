@@ -46,6 +46,9 @@ A class derived from `ToolPlugin` (import it from `cytoflowgui.api`):
 | `apply_parameters(p)` | the inverse: fills the form, returns warnings; this enables **Re-run** |
 
 File fields come from `self.input_picker("<param>")`, for a `param` declared in `[[inputs]]`.
+`self.preference(name)` reads a preference of the user (**? > Preferences > Graphs**: `mfi_color_scale`,
+`mfi_color_scaling`, listed in `services/preferences.py`); add it to the parameters to pass it to the script, and
+refresh what shows it in `preferences_changed()`.
 `self.setting(key)` and `self.set_setting(key, value)` remember a value per plugin. Reusable widgets are in
 `cytoflowgui.widgets`.
 

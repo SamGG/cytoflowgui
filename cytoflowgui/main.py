@@ -97,7 +97,7 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu("?")
         for text, slot in (("Check for updates…", lambda: self.open_updates()),
                            ("Check setup…", lambda: SetupDialog(self).exec()),
-                           ("Preferences…", lambda: PreferencesDialog(self).exec()),
+                           ("Preferences…", self.open_preferences),
                            ("Plugins", None),
                            ("About", lambda: QMessageBox.about(
                                self, "About", f"cytoflowgui {__version__}"))):
@@ -115,6 +115,12 @@ class MainWindow(QMainWindow):
         self._refresh_workspace_ui()
         if startup:                                # tests pass startup=False
             QTimer.singleShot(0, self._startup)
+
+    def open_preferences(self):
+        if PreferencesDialog(self).exec():
+            tool = self.centralWidget()
+            if hasattr(tool, "preferences_changed"):
+                tool.preferences_changed()
 
     # ---- startup sequence
     def _startup(self):

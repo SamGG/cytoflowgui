@@ -14,6 +14,9 @@ reports_dir, creating them when needed. Plugins no longer choose an output folde
 self.drafts (None without a workspace) keeps copies of a file that the user edits by hand before a step
 uses it, in the hidden folder of the workspace and not in a step: see services/drafts.py. A file of a draft
 passed as an input parameter is recorded like any input inside the workspace, so Re-run finds it again.
+self.preference(name) gives a preference of the user (? > Preferences, services/preferences.py). To pass it to
+the script, add it in collect_parameters(): the step then records what was used. preferences_changed() is
+called when the user saves the preferences while the tool is open.
 helpers_dir holds the R helpers shared by the scripts: helpers.R (to source) and footer.Rmd (a
 child document); see the Rmd contract in CLAUDE.md. Version 3 requires the scripts to use them.
 A plugin with `[interactive] app = "<folder>"` in plugin.toml first runs a Shiny app (stage 1) that writes its
@@ -36,6 +39,7 @@ from .services import stepid
 from .services.drafts import Draft, DraftError, Drafts
 from .input_ui import InputPicker
 from .services import lineage
+from .services.preferences import preference
 from .services.rinfo import find_rscript
 from .services.runmanager import RunError, RunManager
 from .services.runner import missing_r_packages
@@ -133,6 +137,14 @@ class ToolPlugin(QWidget):
         s = settings()
         s.setValue(f"plugins/{self.manifest.id}/{key}", value)
         s.sync()
+
+    def preference(self, name: str) -> str:
+        """A preference of the user, such as 'mfi_color_scale' (see services/preferences.py)."""
+        return preference(name)
+
+    def preferences_changed(self) -> None:
+        """Called when the preferences are saved while the tool is open: refresh what shows them.
+        Does nothing by default."""
 
     def input_picker(self, param: str, filter_: str = "All files (*)", start_dir=None) -> InputPicker:
         """File field for an input declared in plugin.toml ([[inputs]]): shows where the file comes from,
