@@ -49,6 +49,11 @@ File fields come from `self.input_picker("<param>")`, for a `param` declared in 
 `self.preference(name)` reads a preference of the user (**? > Preferences > Graphs**: `mfi_color_scale`,
 `mfi_color_scaling`, listed in `services/preferences.py`); add it to the parameters to pass it to the script, and
 refresh what shows it in `preferences_changed()`.
+A plugin that calls the Claude API asks for the key in `plugin.toml`: `secrets = ["ANTHROPIC_API_KEY"]` under
+`[requires]` (with `app = "0.13.0"`). The key saved in **? > Preferences > AI**, or else the environment variable,
+is set for the R process of that plugin: read it with `Sys.getenv("ANTHROPIC_API_KEY")`. Run is refused without
+a key. It is masked in the log, but not in the report: never print it, and do not add it to the parameters.
+
 `self.setting(key)` and `self.set_setting(key, value)` remember a value per plugin. Reusable widgets are in
 `cytoflowgui.widgets`.
 

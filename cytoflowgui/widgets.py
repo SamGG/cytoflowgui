@@ -9,10 +9,12 @@ from PySide6.QtCore import Qt, QStringListModel, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTabWidget,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget,
     QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from .ai_prefs import ClaudeSection
+from .services.apikeys import KeyStoreError
 from .services.preferences import PREFERENCES, preference, set_preference
 from .services.settings import plugins_dir, settings
 from .theme import DEFAULT_THEME, THEMES, apply_theme
@@ -132,11 +134,15 @@ class PreferencesDialog(QDialog):
             self.choices[name] = combo
         graphs = QVBoxLayout()
         graphs.addWidget(heatmap)
-        for title, layout in (("General", general), ("Engines", engines), ("Graphs", graphs)):
+        self.claude = ClaudeSection()
+        ai = QVBoxLayout()
+        ai.addWidget(self.claude)
+        for title, layout in (("General", general), ("Engines", engines), ("Graphs", graphs), ("AI", ai)):
             page = QWidget()
             page.setLayout(layout)
             self.tabs.addTab(page, title)
         graphs.addStretch(1)
+        ai.addStretch(1)
         ok, cancel = QPushButton("OK"), QPushButton("Cancel")
         ok.setDefault(True)
         ok.clicked.connect(self._save)
@@ -150,6 +156,11 @@ class PreferencesDialog(QDialog):
         lay.addLayout(row)
 
     def _save(self):
+        try:
+            self.claude.save()          # first: when it fails, nothing else is saved and the dialog stays
+        except KeyStoreError as e:
+            QMessageBox.warning(self, "API key", str(e))
+            return
         s = settings()
         s.setValue("R/rscript", self.rscript.path())
         s.setValue("ui/theme", self.theme.currentData())

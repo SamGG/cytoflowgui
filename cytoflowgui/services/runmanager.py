@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import API_VERSION
 from ..manifest import Manifest
+from .apikeys import SECRETS, Masker, find_key
 from .lineage import resolve_inputs
 from .runner import R_APP_EXPR, RScriptRunner
 from .steps import CANCELLED, FAILED, OK, StepError, StepRegistry, Step, iso_utc
@@ -67,6 +68,7 @@ class _ActiveRun:
         self.pending = ""          # output read while the url is awaited (a line may come in pieces)
         self.timed_out = False
         self.ready_timer: QTimer | None = None
+        self.masker = Masker(())   # hides the API keys given to R in what it prints
 
 
 class RunManager(QObject):
@@ -133,6 +135,10 @@ class RunManager(QObject):
             raise RunError("Open or create a workspace first")
         if reg.ws.read_only:
             raise RunError("This workspace is open read-only")
+        keys = {name: find_key(name)[0] for name in manifest.requires_secrets}
+        absent = [SECRETS[name] for name, value in keys.items() if not value]
+        if absent:
+            raise RunError(f"{manifest.name} needs a {', '.join(absent)}: set it in ? > Preferences > AI.")
         refs = resolve_inputs(reg.ws.root, reg, manifest, params)
         parents = list(dict.fromkeys(r.step for r in refs if r.step))      # steps used as input
         try:
@@ -168,7 +174,9 @@ class RunManager(QObject):
             self._write_script_copy(manifest, d, pfile, log)
 
         runner = self.runner_factory(self)
+        runner.environment = keys           # only for this process: never written in the step
         run = _ActiveRun(step, runner, log, manifest, rscript, d, pfile)
+        run.masker = Masker(keys.values())
         runner.output.connect(lambda text, sid=step.id: self._on_output(sid, text))
         runner.finished.connect(lambda code, sid=step.id: self._on_finished(sid, code))
         self._runs[step.id] = run
@@ -253,6 +261,9 @@ class RunManager(QObject):
     def _on_output(self, sid: str, text: str) -> None:
         run = self._runs.get(sid)
         if run:
+            text = run.masker.feed(text)
+            if not text:
+                return
             run.log.write(text)
             self.run_output.emit(sid, text)
             if run.stage == INTERACTIVE and not run.url:
@@ -271,6 +282,10 @@ class RunManager(QObject):
             return
         if run.ready_timer:
             run.ready_timer.stop()
+        rest = run.masker.flush()
+        if rest:
+            run.log.write(rest)
+            self.run_output.emit(sid, rest)
         if run.stage == INTERACTIVE:
             outcome = self._interactive_outcome(run, code)
             if outcome == RENDER:

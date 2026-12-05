@@ -7,7 +7,7 @@ name = "cytoflowgui"
 version = "0.13.0"
 description = "GUI front-end gathering parameters before rendering RMarkdown scripts"
 requires-python = ">=3.11"
-dependencies = ["PySide6-Essentials", "flowio", "platformdirs", "packaging", "openpyxl", "send2trash"]
+dependencies = ["PySide6-Essentials", "flowio", "platformdirs", "packaging", "openpyxl", "send2trash", "keyring"]
 
 [project.scripts]
 cytoflowgui = "cytoflowgui.main:main"

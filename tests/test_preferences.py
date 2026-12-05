@@ -22,7 +22,7 @@ def test_defaults_and_unknown_values():
 def test_dialog_has_tabs_and_saves_the_graph_preferences():
     QApplication.instance() or QApplication([])
     d = PreferencesDialog()
-    assert [d.tabs.tabText(i) for i in range(d.tabs.count())] == ["General", "Engines", "Graphs"]
+    assert [d.tabs.tabText(i) for i in range(d.tabs.count())] == ["General", "Engines", "Graphs", "AI"]
     assert d.tabs.widget(0).isAncestorOf(d.theme) and d.tabs.widget(1).isAncestorOf(d.rscript)
     scale, scaling = d.choices["mfi_color_scale"], d.choices["mfi_color_scaling"]
     assert isinstance(scale, QComboBox) and d.tabs.widget(2).isAncestorOf(scale)

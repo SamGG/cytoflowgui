@@ -17,6 +17,9 @@ passed as an input parameter is recorded like any input inside the workspace, so
 self.preference(name) gives a preference of the user (? > Preferences, services/preferences.py). To pass it to
 the script, add it in collect_parameters(): the step then records what was used. preferences_changed() is
 called when the user saves the preferences while the tool is open.
+`[requires] secrets = ["ANTHROPIC_API_KEY"]` in plugin.toml gives the key of ? > Preferences > AI (or of the
+environment) to the R process of the plugin, as an environment variable: read it with Sys.getenv().
+Never put it in the parameters, and never print it.
 helpers_dir holds the R helpers shared by the scripts: helpers.R (to source) and footer.Rmd (a
 child document); see the Rmd contract in CLAUDE.md. Version 3 requires the scripts to use them.
 A plugin with `[interactive] app = "<folder>"` in plugin.toml first runs a Shiny app (stage 1) that writes its
@@ -36,6 +39,7 @@ from PySide6.QtWidgets import (
 from . import API_VERSION
 from .manifest import Manifest
 from .services import stepid
+from .services.apikeys import SECRETS, find_key
 from .services.drafts import Draft, DraftError, Drafts
 from .input_ui import InputPicker
 from .services import lineage
@@ -267,6 +271,8 @@ class ToolPlugin(QWidget):
         if not rscript:
             return self._warn("R not found", "Open ? > Check setup… to detect or install R.")
         m = self.manifest
+        if (absent := [SECRETS[n] for n in m.requires_secrets if not find_key(n)[0]]):
+            return self._warn("API key", f"This tool needs a {', '.join(absent)}: set it in ? > Preferences > AI.")
         if not self._r_checked and (m.requires_r or m.requires_bioc):
             try:
                 missing = missing_r_packages(rscript, m.r_specs())

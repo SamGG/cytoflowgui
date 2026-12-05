@@ -9,6 +9,7 @@ from pathlib import Path
 from packaging.version import Version
 
 from . import API_VERSION, __version__
+from .services.apikeys import SECRETS
 from .services.rreq import make_spec, parse_requirement, version_key
 
 INPUT_KINDS = ("fcs", "rds", "table", "any")
@@ -44,6 +45,7 @@ class Manifest:
     requires_bioc: list[str] = field(default_factory=list)   # Bioconductor (names)
     r_min: dict[str, str] = field(default_factory=dict)      # minimum version asked by "pkg>=1.2.3"
     requires_python: list[str] = field(default_factory=list)
+    requires_secrets: list[str] = field(default_factory=list)  # API keys set for its R process
     min_app: str = "0.0.0"
     inputs: list[InputSpec] = field(default_factory=list)
     interactive_app: str = ""  # folder of a Shiny app (app.R) run before the script, see [interactive]
@@ -94,6 +96,11 @@ def read_manifest(folder: Path) -> Manifest:
         return m
     m.requires_python = list(req.get("python", []))
     m.min_app = req.get("app", "0.0.0")
+    m.requires_secrets = list(req.get("secrets", []))
+    unknown = [s for s in m.requires_secrets if s not in SECRETS]
+    if unknown:
+        m.error = f"[requires] secrets: unknown {', '.join(map(str, unknown))} (known: {', '.join(SECRETS)})"
+        return m
     m.user = d.get("user") is True
     if "interactive" in d:
         app = d["interactive"].get("app") if isinstance(d["interactive"], dict) else None

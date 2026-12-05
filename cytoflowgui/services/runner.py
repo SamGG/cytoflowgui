@@ -4,7 +4,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -46,6 +46,7 @@ class RScriptRunner(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._proc: QProcess | None = None
+        self.environment: dict[str, str] = {}     # variables added to those of the application
 
     def is_running(self) -> bool:
         return self._proc is not None and self._proc.state() != QProcess.ProcessState.NotRunning
@@ -72,6 +73,11 @@ class RScriptRunner(QObject):
 
     def start_args(self, rscript: str, args: list[str]) -> None:
         p = QProcess(self)
+        if self.environment:
+            env = QProcessEnvironment.systemEnvironment()
+            for name, value in self.environment.items():
+                env.insert(name, value)
+            p.setProcessEnvironment(env)
         p.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         if sys.platform == "win32":  # no console flash
             try:
