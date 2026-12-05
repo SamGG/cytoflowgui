@@ -104,7 +104,7 @@ def test_manifest_refuses_a_missing_or_outside_app(tmp_path):
     d = make_plugin(tmp_path, "a", inputs='\n[interactive]\napp = "nope"\n')
     assert "Shiny app not found" in read_manifest(d).error
     d = make_plugin(tmp_path, "b", inputs='\n[interactive]\n')
-    assert "needs app" in read_manifest(d).error
+    assert "needs either app" in read_manifest(d).error
     d = make_plugin(tmp_path, "c", inputs='\n[interactive]\napp = ".."\n')
     (d.parent / "app.R").write_text("# next to the plugin, not in it\n")
     assert "Shiny app not found" in read_manifest(d).error

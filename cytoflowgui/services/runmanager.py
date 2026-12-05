@@ -12,16 +12,16 @@ from .. import API_VERSION
 from ..manifest import Manifest
 from .apikeys import SECRETS, Masker, find_key
 from .lineage import resolve_inputs
-from .runner import R_APP_EXPR, RScriptRunner
+from .runner import R_APP_EXPR, RScriptRunner, python_executable
 from .steps import CANCELLED, FAILED, OK, StepError, StepRegistry, Step, iso_utc
 from .workspace import REGISTRY_FILE, Workspace
 
 PARAMS_FILE, LOG_FILE = "run_parameters.json", "console.log"
 HELPERS_DIR = Path(__file__).resolve().parents[1] / "rhelpers"      # helpers.R, footer.Rmd, shiny_session.R
-RESULT_FILE = "interactive_result.json"      # the answer of the Shiny app of an interactive plugin
+RESULT_FILE = "interactive_result.json"      # the answer of the interactive stage (Shiny app or Python)
 # the line printed by the app when it listens: only this computer is accepted
 READY_RE = re.compile(r"CYTOFLOW_READY (http://127\.0\.0\.1:\d+/\S*)\r?\n")
-INTERACTIVE, RENDER = "interactive", "render"          # stages of an interactive step
+PREPARE, INTERACTIVE, RENDER = "prepare", "interactive", "render"     # stages of an interactive step
 
 
 def _posix(value):
@@ -63,7 +63,7 @@ class _ActiveRun:
                  step_dir: Path, params_file: Path):
         self.step, self.runner, self.log, self.cancelled = step, runner, log, False
         self.manifest, self.rscript, self.step_dir, self.params_file = manifest, rscript, step_dir, params_file
-        self.stage = ""            # "interactive" or "render" for an interactive plugin, else ""
+        self.stage = ""            # "prepare", "interactive", "render" for an interactive plugin, else ""
         self.url = ""              # where the app listens, once it said so
         self.pending = ""          # output read while the url is awaited (a line may come in pieces)
         self.timed_out = False
@@ -86,6 +86,7 @@ class RunManager(QObject):
         self.keep_script = False         # put a knit-ready copy of the script in each step folder
         self.runner_factory = RScriptRunner      # replaced by tests: no R needed
         self.ready_timeout_ms = 60_000   # an interactive app must say it listens within this time
+        self.python = ""                 # Python of the Python stage; "" = the application's own
         self._runs: dict[str, _ActiveRun] = {}
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -160,7 +161,7 @@ class RunManager(QObject):
                 helpers_dir=_posix(str(HELPERS_DIR)),
                 input_step_ids=parents,
                 input_steps={r.param: r.step for r in refs})
-            if manifest.interactive_app:     # where the app writes its answer, read by the script
+            if manifest.interactive:         # where the editor writes its answer, read by the script
                 cfg["interactive_result"] = _posix(str(d / RESULT_FILE))
             pfile = d / PARAMS_FILE
             pfile.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -183,21 +184,40 @@ class RunManager(QObject):
         self._schedule_flush()
         self.run_started.emit(step)
         self.changed.emit()
-        if manifest.interactive_app:
+        if manifest.interactive_prepare:
+            self._start_prepare(run)
+        elif manifest.interactive:
             self._start_interactive(run)
         else:
             self._start_render(run)
         return step
 
-    # ---- the stages of an interactive step: the Shiny app, then the script that makes the outputs
+    # ---- the stages of an interactive step: an optional R preparation, the editor (a Shiny app or a Python
+    # program), then the script that makes the outputs
     def _set_stage(self, run: _ActiveRun, stage: str) -> None:
         run.stage = run.step.stage = stage
         if self.registry:
             self.registry.save(run.step)
         self.changed.emit()
 
+    def _start_prepare(self, run: _ActiveRun) -> None:
+        """Rscript <prepare.R> <parameters file>: writes what the editor reads, in the step folder."""
+        self._set_stage(run, PREPARE)
+        run.log.write("[cytoflowgui] prepare stage: data for the editor\n")
+        m = run.manifest
+        run.runner.start_args(run.rscript, [str((m.dir / m.interactive_prepare).resolve()),
+                                            str(run.params_file.resolve())])
+
     def _start_interactive(self, run: _ActiveRun) -> None:
         self._set_stage(run, INTERACTIVE)
+        if run.manifest.interactive_python:
+            # python -I <file> <parameters file>: isolated from the user's Python settings; the program
+            # writes interactive_result like a Shiny app, and its own window is the editor
+            run.log.write("\n[cytoflowgui] interactive stage: the editor opens in its own window\n")
+            script = (run.manifest.dir / run.manifest.interactive_python).resolve()
+            run.runner.start_args(self.python or python_executable(),
+                                  ["-I", "-X", "utf8", str(script), str(run.params_file.resolve())])
+            return
         run.log.write("[cytoflowgui] interactive stage: the editor opens in the web browser\n")
         run.ready_timer = QTimer(self)
         run.ready_timer.setSingleShot(True)
@@ -208,7 +228,7 @@ class RunManager(QObject):
                                             str(app_dir), str(run.params_file.resolve())])
 
     def _start_render(self, run: _ActiveRun) -> None:
-        if run.manifest.interactive_app:
+        if run.manifest.interactive:
             self._set_stage(run, RENDER)
             run.log.write("\n[cytoflowgui] render stage: data and report\n")
         m = run.manifest
@@ -221,6 +241,11 @@ class RunManager(QObject):
             run.timed_out = True
             run.log.write(f"[cytoflowgui] the editor did not start within {self.ready_timeout_ms // 1000} s\n")
             run.runner.cancel()
+
+    def has_web_editor(self, step_id: str) -> bool:
+        """The step is running its Shiny editor (that the browser can show again)."""
+        run = self._runs.get(step_id)
+        return bool(run and run.stage == INTERACTIVE and run.manifest.interactive_app)
 
     def url_of(self, step_id: str) -> str:
         """Where the Shiny app of a running step listens ('' when none, or when the editor is closed)."""
@@ -266,7 +291,7 @@ class RunManager(QObject):
                 return
             run.log.write(text)
             self.run_output.emit(sid, text)
-            if run.stage == INTERACTIVE and not run.url:
+            if run.stage == INTERACTIVE and run.manifest.interactive_app and not run.url:
                 run.pending = (run.pending + text)[-4096:]
                 found = READY_RE.search(run.pending)
                 if found:
@@ -286,7 +311,16 @@ class RunManager(QObject):
         if rest:
             run.log.write(rest)
             self.run_output.emit(sid, rest)
-        if run.stage == INTERACTIVE:
+        if run.stage == PREPARE:
+            if run.cancelled:
+                status = CANCELLED
+            elif code != 0:
+                run.log.write("[cytoflowgui] the preparation failed: the editor is not opened\n")
+                status = FAILED
+            else:
+                self._start_interactive(run)
+                return
+        elif run.stage == INTERACTIVE:
             outcome = self._interactive_outcome(run, code)
             if outcome == RENDER:
                 run.url = ""                       # the app is gone

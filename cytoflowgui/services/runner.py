@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
@@ -24,6 +25,15 @@ R_MISSING_EXPR = (
     "if(r&&length(p)>1)r<-packageVersion(p[1])>=p[2];r},NA);"
     "cat(sub('>=.*','',a[!ok]),sep=',')"
 )
+
+
+def python_executable() -> str:
+    """The Python of the application, to run the Python stage of a plugin. pythonw.exe has no standard
+    output to read: its python.exe neighbour is used instead (no console opens: CREATE_NO_WINDOW)."""
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").is_file():
+        return str(exe.with_name("python.exe"))
+    return str(exe)
 
 
 def missing_r_packages(rscript: str, packages: list[str]) -> list[str]:

@@ -49,8 +49,14 @@ class Manifest:
     min_app: str = "0.0.0"
     inputs: list[InputSpec] = field(default_factory=list)
     interactive_app: str = ""  # folder of a Shiny app (app.R) run before the script, see [interactive]
+    interactive_python: str = ""   # or: a Python file run with the app's Python, before the script
+    interactive_prepare: str = ""  # optional R file run before the interactive stage
     user: bool = False       # created by the user (Create a plugin): updates never replace it
     error: str | None = None  # set when the plugin cannot be used
+
+    @property
+    def interactive(self) -> bool:
+        return bool(self.interactive_app or self.interactive_python)
 
     def r_specs(self) -> list[str]:
         """The R requirements as 'pkg' or 'pkg>=1.2.3' (CRAN and Bioconductor), for the checks."""
@@ -103,12 +109,21 @@ def read_manifest(folder: Path) -> Manifest:
         return m
     m.user = d.get("user") is True
     if "interactive" in d:
-        app = d["interactive"].get("app") if isinstance(d["interactive"], dict) else None
-        if not isinstance(app, str) or not app.strip():
-            m.error = "[interactive] needs app = \"<folder holding app.R>\""
+        section = d["interactive"] if isinstance(d["interactive"], dict) else {}
+        values = {}
+        for key in ("app", "python", "prepare"):
+            value = section.get(key)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                m.error = f"[interactive] {key} must be a non-empty text"
+                return m
+            values[key] = value.strip() if value else ""
+        if bool(values["app"]) == bool(values["python"]):
+            m.error = ("[interactive] needs either app = \"<folder holding app.R>\" or "
+                       "python = \"<file.py>\"")
             return m
-        m.interactive_app = app.strip()
-        if "shiny" not in m.requires_r:          # the core needs it to start the app
+        m.interactive_app, m.interactive_python = values["app"], values["python"]
+        m.interactive_prepare = values["prepare"]
+        if m.interactive_app and "shiny" not in m.requires_r:   # the core needs it to start the app
             m.requires_r.append("shiny")
     for item in d.get("inputs", []):
         if "param" not in item:
@@ -132,6 +147,10 @@ def read_manifest(folder: Path) -> Manifest:
         m.error = f"RMarkdown file not found: {m.rmd}"
     elif m.interactive_app and not _inside(folder, m.interactive_app, "app.R"):
         m.error = f"Shiny app not found: {m.interactive_app}/app.R"
+    elif m.interactive_python and not _inside(folder, m.interactive_python):
+        m.error = f"Python file not found: {m.interactive_python}"
+    elif m.interactive_prepare and not _inside(folder, m.interactive_prepare):
+        m.error = f"Preparation script not found: {m.interactive_prepare}"
     else:
         for pkg in m.requires_python:
             try:

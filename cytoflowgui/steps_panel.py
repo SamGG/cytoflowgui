@@ -313,7 +313,7 @@ class StepsPanel(QDockWidget):
         self.reports_btn.setEnabled(bool(s.report_folder))
         self.folder_btn.setEnabled(bool(s.folder))
         self.cancel_btn.setEnabled(s.status == RUNNING)
-        self.editor_btn.setVisible(s.status == RUNNING and bool(s.stage))
+        self.editor_btn.setVisible(s.status == RUNNING and self.runs.has_web_editor(s.id))
         self.editor_btn.setEnabled(bool(self.runs.url_of(s.id)))
         self.rerun_btn.setEnabled(bool(s.params) and not ro and s.status != RUNNING)
         self._load_log(s)

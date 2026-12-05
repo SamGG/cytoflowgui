@@ -178,6 +178,29 @@ ends, since a reload of the page ends a session; write the result as plain JSON.
 needed: it collects what the app needs (which flowBunch, how many cells to show). Idea, not built: copy the
 `result` of a step as text and paste it into another step or another flowBunch.
 
+## Interactive plugins (a Python program), with a preparation
+
+The editor can also be a Python program with its own window, run with the Python of the application (which
+has PySide6, numpy and pyqtgraph). An optional R script can prepare its data first:
+
+```toml
+[interactive]
+prepare = "prepare.R"    # optional: Rscript prepare.R <run_parameters.json>
+python = "launch.py"     # instead of app: python -I -X utf8 launch.py <run_parameters.json>
+```
+
+The step then has up to three stages: **prepare** (R; an error stops the step as `failed`), **interactive**
+(the program; no time limit, no browser), **render** (`script.Rmd`). The program writes its answer to
+`cfg$interactive_result` as a JSON object whose `status` is `applied` or `cancelled`, and may write other
+files next to it; the outcome rules are the ones of a Shiny app. Large data for the editor goes to a folder of
+the step (`cfg$step_dir`), and the script deletes it once the outputs are written.
+
+The program runs isolated (`-I`): it imports only the standard library, the packages of the application, and
+what it puts on `sys.path` itself. A package published apart is carried in the plugin folder as a copy of a
+pinned version: list it in `python_packages.json` (`{"name": {"github", "ref", "path"}}`) and run
+`tools/vendor_python.py plugins/<id>` in the plugins repository (`--check` tells whether the copy is the pinned
+one). Never edit the copy. `flowbunch_refine_clusters` is a complete example (with `cluster_refine`).
+
 ## Publishing
 
 A plugin you want to share goes to the plugins repository (`plugins/<id>/`). Before that, remove
