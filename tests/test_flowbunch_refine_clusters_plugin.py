@@ -100,6 +100,7 @@ def apply():
     for w in QApplication.topLevelWidgets():
         if isinstance(w, RefineWindow) and w.result is None:
             w.s.select_clusters([1, 2])
+            w.s.merge()
             w.finish("applied")
             return
     QTimer.singleShot(50, apply)
@@ -110,12 +111,34 @@ runpy.run_path(sys.argv_launch if False else LAUNCH, run_name="__main__")
 '''
 
 
+def _launch_module():
+    spec = importlib.util.spec_from_file_location("fbrefine_launch", PLUGIN / "launch.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_autosave_goes_to_the_drafts_of_the_workspace(tmp_path):
+    autosave_dir = _launch_module().autosave_dir
+    cfg = {"workspace_dir": tmp_path.as_posix(), "plugin_id": "flowbunch_refine_clusters",
+           "flowbunch_dir": (tmp_path / "AAAAAAB_import" / "data").as_posix(),
+           "input_steps": {"flowbunch_dir": "AAAAAAB"}}
+    drafts = tmp_path / ".cytoflow" / "drafts" / "flowbunch_refine_clusters"
+    assert autosave_dir(cfg) == drafts / "AAAAAAB" / "refine_autosave"
+    cfg["input_steps"] = {"flowbunch_dir": None}
+    cfg["flowbunch_dir"] = "D:/elsewhere/my fb!"
+    assert autosave_dir(cfg) == drafts / "external_my_fb" / "refine_autosave"
+    assert autosave_dir({k: v for k, v in cfg.items() if k != "workspace_dir"}) is None
+
+
 def test_launch_opens_the_copy_on_the_prepared_folder(tmp_path):
     """launch.py as the core runs it (python -I), the window applied by a timer instead of a click."""
     cr = _cluster_refine()
     step = tmp_path / "step"
     cr.write_inputs(step / "refine", **cr.synthetic.make(n=2000, p=5, k=6))
-    params = {"step_dir": step.as_posix(), "interactive_result": (step / "interactive_result.json").as_posix()}
+    params = {"step_dir": step.as_posix(), "interactive_result": (step / "interactive_result.json").as_posix(),
+              "workspace_dir": tmp_path.as_posix(), "plugin_id": "flowbunch_refine_clusters",
+              "flowbunch_dir": "x", "input_steps": {"flowbunch_dir": "AAAAAAB"}}
     (step / "run_parameters.json").write_text(json.dumps(params), encoding="utf-8")
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.replace("LAUNCH", repr(str(PLUGIN / "launch.py"))), encoding="utf-8")
@@ -125,7 +148,10 @@ def test_launch_opens_the_copy_on_the_prepared_folder(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     doc = cr.read_result(step / "interactive_result.json")
     assert doc["status"] == "applied" and doc["source"] == "reference" and len(doc["codes"]) == 2000
-    assert "cluster_refine: applied" in r.stderr
+    assert doc["history"] == ["merged clusters 1, 2 into 1"] and "cluster_refine: applied" in r.stderr
+    auto = tmp_path / ".cytoflow" / "drafts" / "flowbunch_refine_clusters" / "AAAAAAB" / "refine_autosave"
+    assert doc["settings"]["autosave"] == auto.as_posix()
+    assert cr.read_autosave(auto)["history"] == doc["history"]      # kept until the script saved the result
 
 
 def test_launch_fails_on_a_missing_folder(tmp_path):
@@ -220,7 +246,7 @@ def test_prepare_then_result_then_script(tmp_path):
     cfg = {"flowbunch_dir": (tmp_path / "src").as_posix(), "clustering_name": "FlowSOM merged",
            "step_dir": step.as_posix(), "data_dir": (step / "data").as_posix(),
            "reports_dir": (step / "reports").as_posix(), "helpers_dir": HELPERS.as_posix(),
-           "interactive_result": (step / "interactive_result.json").as_posix(),
+           "interactive_result": (step / "interactive_result.json").as_posix(), "workspace_dir": tmp_path.as_posix(),
            "step_id": "AAAAAAA", "label": "t", "comment": "", "input_steps": {"flowbunch_dir": "BBBBBBB"}}
     params = step / "run_parameters.json"
     params.write_text(json.dumps(cfg), encoding="utf-8")
@@ -238,10 +264,15 @@ def test_prepare_then_result_then_script(tmp_path):
     assert s.median[1:4, 0].max() < 6                         # asinh(x / 5), not the raw values
 
     # stage 2, as the browser answers: clusters 1 and 2 merged
-    codes = s.codes.copy()
-    codes[codes == 2] = 1
-    cr.write_result(step / "interactive_result.json", "applied", codes=codes, source="FlowSOM",
-                    labels={1: "T", 3: "NK"}, history=["merged 1+2"])
+    s.select_clusters([1, 2])
+    s.merge()
+    auto = tmp_path / ".cytoflow" / "drafts" / "flowbunch_refine_clusters" / "BBBBBBB" / "refine_autosave"
+    cr.io.write_autosave(auto, **s.autosave_args())
+    outside = tmp_path / "refine_autosave"                       # never removed: not in the workspace drafts
+    outside.mkdir()
+    args = s.result()
+    args["settings"]["autosave"] = auto.as_posix()
+    cr.write_result(step / "interactive_result.json", "applied", **args)
 
     # stage 3: the script
     render = ("rmarkdown::render(commandArgs(TRUE)[1],params=list(params_file=commandArgs(TRUE)[2]),"
@@ -251,7 +282,25 @@ def test_prepare_then_result_then_script(tmp_path):
                        capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (step / "report.html").is_file() and not (step / "refine").exists()
+    assert not auto.exists() and outside.is_dir()                # the autosave of the edits is removed
     html = (step / "report.html").read_text(encoding="utf-8")
-    assert "merged 1+2" in html and "FlowSOM merged" in html
+    assert "merged clusters 1, 2 into 1" in html and "FlowSOM merged" in html
     r = _r(CHECK, tmp_path, str(step))
     assert "CHECK OK" in r.stdout, r.stdout + r.stderr
+
+    # chaining: a second step opens the output of the first one, with both clusterings
+    step2 = tmp_path / "step2"
+    step2.mkdir()
+    cfg2 = {**cfg, "flowbunch_dir": (step / "data").as_posix(), "step_dir": step2.as_posix(),
+            "data_dir": (step2 / "data").as_posix(), "input_steps": {"flowbunch_dir": "AAAAAAA"}}
+    (step2 / "run_parameters.json").write_text(json.dumps(cfg2), encoding="utf-8")
+    r = subprocess.run([RSCRIPT, str(PLUGIN / "prepare.R"), str(step2 / "run_parameters.json")],
+                       capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    assert r.returncode == 0, r.stdout + r.stderr
+    inp2 = cr.read_inputs(step2 / "refine")
+    assert [c.name for c in inp2.clusterings] == ["FlowSOM", "FlowSOM merged"] and inp2.names == ["CD3", "CD4"]
+    np.testing.assert_array_equal(inp2.clustering("FlowSOM merged").codes, s.codes)
+    assert inp2.clustering("FlowSOM merged").labels == {1: "T", 3: "NK"}
+    s2 = cr.model.session.Session(inp2)
+    s2.set_clustering("FlowSOM merged")
+    assert sorted(s2.present.tolist()) == [1, 3]
