@@ -1,4 +1,4 @@
-"""cytoflowgui main window: builds Tools > Category > Tool from the installed plugins."""
+"""cytoflowgui main window: builds one menu per plugin category (Category > Tool) from the installed plugins."""
 from __future__ import annotations
 
 import json
@@ -33,7 +33,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("cytoflowgui")
         self.resize(720, 460)
-        self.setCentralWidget(QLabel("Choose a tool from the Tools menu.",
+        self.setCentralWidget(QLabel("Choose a tool from the category menus.",
                                      alignment=Qt.AlignmentFlag.AlignCenter))
         self._update_result: UpdateResult | None = None
         self._checker = None
@@ -91,10 +91,8 @@ class MainWindow(QMainWindow):
         ws_menu.addAction(self.panel_act)
         self.repair_act = ws_menu.addAction("Repair steps registry…", self.repair_registry)
 
-        self.tools_menu = self.menuBar().addMenu("&Tools")
-        self.tools_menu.setToolTipsVisible(True)
-
-        help_menu = self.menuBar().addMenu("?")
+        self.tool_menus: list = []                   # one top-level menu per plugin category
+        self.help_menu = help_menu = self.menuBar().addMenu("?")
         for text, slot in (("Check for updates…", lambda: self.open_updates()),
                            ("Check setup…", lambda: SetupDialog(self).exec()),
                            ("Preferences…", self.open_preferences),
@@ -277,7 +275,7 @@ class MainWindow(QMainWindow):
         self._tool_name = None
         if old:
             old.close()
-        self.setCentralWidget(QLabel("Choose a tool from the Tools menu.",
+        self.setCentralWidget(QLabel("Choose a tool from the category menus.",
                                      alignment=Qt.AlignmentFlag.AlignCenter))
         self._refresh_workspace_ui()
 
@@ -288,7 +286,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{ws.name}{mode}{tool} — cytoflowgui" if ws else "cytoflowgui")
         self.ws_btn.setText(f"Workspace: {ws.root}{mode}" if ws else "No workspace (Workspace menu)")
         self.ws_btn.setToolTip("Click to open the workspace folder" if ws else "")
-        self.tools_menu.setEnabled(ws is not None)
+        for menu in self.tool_menus:
+            menu.setEnabled(ws is not None)
         self.panel_act.setEnabled(ws is not None)
         self.repair_act.setEnabled(ws is not None)
         self.steps_panel.setVisible(ws is not None and str(settings().value("ui/steps_panel", "1")) != "0")
@@ -448,7 +447,7 @@ class MainWindow(QMainWindow):
             return
         self.build_tools_menu()
         box = QMessageBox(QMessageBox.Icon.Information, "Create a plugin",
-                          f"The plugin was created in:\n{folder}\n\nIt is in the Tools menu now. "
+                          f"The plugin was created in:\n{folder}\n\nIt is in its category menu now. "
                           "Edit its files, then use ? > Plugins > Reload plugins.", parent=self)
         open_btn = box.addButton("Open folder", QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Close)
@@ -458,18 +457,22 @@ class MainWindow(QMainWindow):
 
     # ---- tools menu
     def build_tools_menu(self):
-        self.tools_menu.clear()
-        manifests = discover(plugins_dir())
-        if not manifests:
-            self.tools_menu.addAction("No tool installed").setEnabled(False)
-            return
-        submenus = {}
-        for m in manifests:
-            sub = submenus.get(m.category)
-            if sub is None:
-                sub = submenus[m.category] = self.tools_menu.addMenu(m.category)
-                sub.setToolTipsVisible(True)
-            act = sub.addAction(m.name)
+        """(Re)build one top-level menu per plugin category, placed before the "?" menu."""
+        for menu in self.tool_menus:
+            self.menuBar().removeAction(menu.menuAction())
+            menu.deleteLater()
+        self.tool_menus = []
+        enabled = self.workspace is not None
+        menus = {}
+        for m in discover(plugins_dir()):
+            menu = menus.get(m.category)
+            if menu is None:
+                menu = menus[m.category] = QMenu(m.category.replace("&", "&&"), self)
+                menu.setToolTipsVisible(True)
+                menu.setEnabled(enabled)
+                self.menuBar().insertMenu(self.help_menu.menuAction(), menu)
+                self.tool_menus.append(menu)
+            act = menu.addAction(m.name)
             if m.error:
                 act.setEnabled(False)
                 act.setToolTip(f"Unavailable: {m.error}")

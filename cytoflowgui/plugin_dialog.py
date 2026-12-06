@@ -34,7 +34,7 @@ class NewPluginDialog(QDialog):
         self.taken_ids = {m.id for m in manifests}
 
         self.name = QLineEdit()
-        self.name.setPlaceholderText("shown in the Tools menu, e.g. Compensation check")
+        self.name.setPlaceholderText("shown in its category menu, e.g. Compensation check")
         self.id = QLineEdit()
         self.id.setPlaceholderText("folder and file name, e.g. compensation_check")
         self._id_touched = False

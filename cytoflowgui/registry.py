@@ -12,7 +12,7 @@ from .manifest import Manifest, read_manifest
 def discover(plugins_dir: Path) -> list[Manifest]:
     found = [read_manifest(p) for p in sorted(plugins_dir.iterdir())
              if p.is_dir() and not p.name.startswith((".", "_"))]
-    return sorted(found, key=lambda m: (m.category.lower(), m.name.lower()))
+    return sorted(found, key=lambda m: (m.category.lower(), m.order is None, m.order or 0, m.name.lower()))
 
 
 def load_tool(m: Manifest, ctx=None, parent=None) -> ToolPlugin:

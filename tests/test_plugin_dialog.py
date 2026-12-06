@@ -55,7 +55,7 @@ def test_dialog_lists_the_existing_categories(app):
 def test_plugins_submenu_in_the_help_menu(app):
     from cytoflowgui.main import MainWindow
     w = MainWindow(startup=False)
-    assert [a.text() for a in w.menuBar().actions()] == ["&Workspace", "&Tools", "?"]
+    assert [a.text() for a in w.menuBar().actions()] == ["&Workspace", "?"]
     help_menu = w.menuBar().actions()[-1].menu()
     plugins = next(a for a in help_menu.actions() if a.text() == "Plugins").menu()
     assert [a.text() for a in plugins.actions() if not a.isSeparator()] == [
@@ -78,14 +78,14 @@ def test_keep_script_checkbox_is_remembered(app):
     assert again.runs.keep_script is False and keep_script() is False
 
 
-def test_created_plugin_appears_in_the_tools_menu(app, monkeypatch):
+def test_created_plugin_appears_in_its_category_menu(app, monkeypatch):
     from cytoflowgui import main
     w = main.MainWindow(startup=False)
     folder = scaffold.create_plugin(scaffold.PluginSpec("demo_tool", "Demo tool", "Custom", "t"), plugins_dir())
     monkeypatch.setattr(main, "create_plugin_flow", lambda parent: folder)
     monkeypatch.setattr(main.QMessageBox, "exec", lambda self: 0)           # the information box
     w.create_plugin()
-    sub = next(a for a in w.tools_menu.actions() if a.text() == "Custom").menu()
+    sub = next(m for m in w.tool_menus if m.title() == "Custom")
     assert [a.text() for a in sub.actions()] == ["Demo tool"] and sub.actions()[0].isEnabled()
 
 

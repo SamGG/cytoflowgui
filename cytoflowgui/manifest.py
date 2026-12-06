@@ -51,6 +51,7 @@ class Manifest:
     interactive_app: str = ""  # folder of a Shiny app (app.R) run before the script, see [interactive]
     interactive_python: str = ""   # or: a Python file run with the app's Python, before the script
     interactive_prepare: str = ""  # optional R file run before the interactive stage
+    order: int | None = None  # place in its category menu (lower first); None: after the numbered ones
     user: bool = False       # created by the user (Create a plugin): updates never replace it
     error: str | None = None  # set when the plugin cannot be used
 
@@ -108,6 +109,11 @@ def read_manifest(folder: Path) -> Manifest:
         m.error = f"[requires] secrets: unknown {', '.join(map(str, unknown))} (known: {', '.join(SECRETS)})"
         return m
     m.user = d.get("user") is True
+    if "order" in d:
+        if isinstance(d["order"], bool) or not isinstance(d["order"], int):
+            m.error = "order must be a whole number"
+            return m
+        m.order = d["order"]
     if "interactive" in d:
         section = d["interactive"] if isinstance(d["interactive"], dict) else {}
         values = {}

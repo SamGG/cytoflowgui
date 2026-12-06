@@ -8,9 +8,9 @@ else: the step label and comment, the Help and Run buttons, the step folder, the
 
 1. Choose **? > Plugins > Create a plugin…** and answer: name, id, category, description, and the kind of
    input (none, one FCS file, a folder of FCS files, an RDS file, a table).
-2. The plugin is written to the plugins folder and appears in the **Tools** menu. It already runs: it
+2. The plugin is written to the plugins folder and appears in the menu of its category. It already runs: it
    has an example text and an example option.
-3. Edit its files, then use **? > Plugins > Reload plugins**. Reload the tool from the Tools menu to see form changes.
+3. Edit its files, then use **? > Plugins > Reload plugins**. Reload the tool from its category menu to see form changes.
 
 The plugins folder is shown in Preferences. When running from source, `CYTOFLOW_PLUGINS_DIR` sets it.
 
@@ -19,7 +19,10 @@ The plugins folder is shown in Preferences. When running from source, `CYTOFLOW_
 ### plugin.toml
 
 Required: `id, name, category, tooltip, version, api_version, entry, rmd`. `api_version` must equal the
-API of the application (the template fills it in). Optional: `help`, `[requires]`, `[[inputs]]`.
+API of the application (the template fills it in). Optional: `help`, `order`, `[requires]`, `[[inputs]]`.
+
+- `order` (whole number) is the place of the tool in the menu of its category: lowest first, same number
+  sorted by name, no `order` after the numbered ones. Older applications ignore it.
 
 - `[requires] app` is the minimum application version. `r` lists the CRAN packages the script uses,
   `bioc` the Bioconductor ones. List every package: the application checks them before the first run.

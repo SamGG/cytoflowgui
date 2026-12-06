@@ -25,8 +25,11 @@ def app():
 
 
 def test_no_workspace_disables_tools(app):
+    from helpers import make_plugin
+    from cytoflowgui.services.settings import plugins_dir
+    make_plugin(plugins_dir())
     w = MainWindow(startup=False)
-    assert not w.tools_menu.isEnabled() and not w.close_act.isEnabled()
+    assert w.tool_menus and not any(m.isEnabled() for m in w.tool_menus) and not w.close_act.isEnabled()
     assert w.windowTitle() == "cytoflowgui" and "No workspace" in w.ws_btn.text()
 
 
@@ -49,17 +52,20 @@ def test_non_workspace_folder_is_refused_unless_confirmed(app, tmp_path, monkeyp
 
 
 def test_main_window_state_and_switching(app, tmp_path):
+    from helpers import make_plugin
+    from cytoflowgui.services.settings import plugins_dir
+    make_plugin(plugins_dir())
     a, b = W.Workspace.create(tmp_path / "A", name="Project A"), W.Workspace.create(tmp_path / "B")
     w = MainWindow(startup=False)
     w.set_workspace(W.Workspace.open(tmp_path / "A"))
     assert w.windowTitle() == "Project A — cytoflowgui" and str(tmp_path / "A") in w.ws_btn.text()
-    assert w.tools_menu.isEnabled() and w.close_act.isEnabled()
+    assert any(m.isEnabled() for m in w.tool_menus) and w.close_act.isEnabled()
     assert (tmp_path / "A" / ".cytoflow" / "lock.json").exists()
     w.set_workspace(W.Workspace.open(tmp_path / "B"))                       # A released, B locked
     assert not (tmp_path / "A" / ".cytoflow" / "lock.json").exists()
     assert (tmp_path / "B" / ".cytoflow" / "lock.json").exists()
     w.close_workspace()
-    assert not (tmp_path / "B" / ".cytoflow" / "lock.json").exists() and not w.tools_menu.isEnabled()
+    assert not (tmp_path / "B" / ".cytoflow" / "lock.json").exists() and not any(m.isEnabled() for m in w.tool_menus)
 
 
 def test_read_only_is_shown(app, tmp_path):
