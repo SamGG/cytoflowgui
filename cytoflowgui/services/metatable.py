@@ -1,4 +1,5 @@
-"""The tables of a flowBunch's metadata file, `<name>-meta.xlsx` (sheets `pheno` and `panel`).
+"""The tables of a flowBunch's metadata file, `<name>-meta.xlsx` (sheets `pheno` and `panel`, and the derived
+copies `analysis` and `dictionary`, see `read_clusterings` and `read_dictionary`).
 
 `read_table` loads one sheet into a `Table`, which answers the questions a plugin form asks (which columns,
 which values in a column, which rows hold a given value). `add_column` and `drop_column` edit one sheet of a
@@ -14,6 +15,7 @@ it was edited in Excel, so the caller says which file it read.
 from __future__ import annotations
 
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +25,8 @@ import openpyxl
 
 SHEETS = ("pheno", "panel")
 XLSX_EXT = {".xlsx", ".xlsm"}
+# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
 
 
 class MetaError(Exception):
@@ -237,3 +241,62 @@ def _layout(ws) -> tuple[int, list[tuple[int, str]], list[int]]:
     if not header_row:
         raise MetaError(f"The sheet '{ws.title}' is empty.")
     return header_row, keep, data_rows
+
+
+def flowbunch_names(folder: str | Path) -> list[str]:
+    """Names of the flowBunches saved in a folder (temporary and Excel lock files are ignored)."""
+    names = set()
+    for f in Path(folder).iterdir():
+        m = SNAPSHOT.match(f.name)
+        if m and f.is_file() and not f.name.startswith(("~$", ".")):
+            names.add(m.group("name"))
+    return sorted(names)
+
+
+def try_read_table(meta: str | Path, sheet: str) -> Table | None:
+    """The sheet as a Table, or None when the file or the sheet is not there."""
+    try:
+        return read_table(meta, sheet)
+    except MetaError:
+        return None
+
+
+def _texts(table: Table, name: str) -> list[str] | None:
+    real = table.find_column(name)
+    return table.texts(real) if real else None
+
+
+def read_clusterings(meta: str | Path) -> list[tuple[str, str]] | None:
+    """[(channel, name)] of the clusterings (type `cluster`) of the sheet `analysis` of `<name>-meta.xlsx`, a
+    derived copy of `fb@procs$analysis`. None when the file or the sheet is not there (the Python side cannot
+    read the `.rds`)."""
+    table = try_read_table(meta, "analysis")
+    if table is None:
+        return None
+    channel, name, kind = (_texts(table, c) for c in ("fcs_colname", "name", "type"))
+    if channel is None or kind is None:
+        return None
+    names = name or channel
+    return [(c, n or c) for c, n, k in zip(channel, names, kind) if k.strip().lower() == "cluster" and c]
+
+
+def read_dictionary(meta: str | Path) -> dict[str, dict[str, list[tuple[int, str]]]] | None:
+    """{channel: {annotation: [(level, label)]}} of the sheet `dictionary`, a derived copy of `fb@label`. The
+    annotation of a clustering that has one only, without a name, is ''. None when there is no such sheet."""
+    table = try_read_table(meta, "dictionary")
+    if table is None:
+        return None
+    channel, level, label = (_texts(table, c) for c in ("fcs_colname", "level", "label"))
+    if channel is None or level is None or label is None:
+        return None
+    annotation = _texts(table, "pheno_col") or [""] * len(channel)
+    out: dict[str, dict[str, list[tuple[int, str]]]] = {}
+    for c, a, lv, lb in zip(channel, annotation, level, label):
+        if not c:
+            continue
+        try:
+            code = int(float(lv))
+        except ValueError:
+            continue
+        out.setdefault(c, {}).setdefault("" if a.strip().upper() == "NA" else a, []).append((code, lb))
+    return out

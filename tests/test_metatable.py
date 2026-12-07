@@ -202,3 +202,62 @@ def test_is_numeric(meta):
     assert not mt.Table("p", ["a"], [(True,), (False,)]).is_numeric("a")                    # booleans are not numbers
     assert mt.Table("p", ["a"], [(1,), (None,), (2.5,)]).is_numeric("a")
     assert not mt.Table("p", ["a"], [(1,), ("x",)]).is_numeric("a")
+
+
+# ---- the derived sheets of a flowBunch and its folder
+
+def _sheets(path, analysis=True, dictionary=True):
+    wb = openpyxl.Workbook()
+    wb.active.title = "pheno"
+    wb.active.append(["file_no", "file_name"])
+    wb.active.append([1, "a.fcs"])
+    if analysis:
+        ws = wb.create_sheet("analysis")
+        ws.append(["fcs_colname", "name", "type", "axis"])
+        ws.append(["UMAP_1", "UMAP", "dr", 1])
+        ws.append(["FlowSOM", "", "cluster", None])             # no name: the channel is used
+        ws.append(["Leiden", "Leiden 0.5", "Cluster", None])    # the type is read ignoring case
+    if dictionary:
+        ws = wb.create_sheet("dictionary")
+        ws.append(["pheno_col", "fcs_colname", "level", "label"])
+        ws.append(["batch", "batch_no", 1, "b1"])
+        ws.append(["cell type", "FlowSOM", 1, "T"])
+        ws.append(["cell type", "FlowSOM", 2.0, "B"])
+        ws.append(["lineage", "FlowSOM", 1, "lym"])
+        ws.append([None, "Leiden", 1, "x"])                     # one annotation without a name
+        ws.append(["NA", "Leiden", 2, "y"])
+        ws.append(["cell type", "FlowSOM", "n/a", "ignored"])   # not a code
+        ws.append(["cell type", "", 3, "no channel"])
+    wb.save(path)
+
+
+def test_the_clusterings_come_from_the_sheet_analysis(tmp_path):
+    _sheets(tmp_path / "m.xlsx")
+    assert mt.read_clusterings(tmp_path / "m.xlsx") == [("FlowSOM", "FlowSOM"), ("Leiden", "Leiden 0.5")]
+
+
+def test_the_dictionary_comes_from_the_sheet_dictionary(tmp_path):
+    _sheets(tmp_path / "m.xlsx")
+    d = mt.read_dictionary(tmp_path / "m.xlsx")
+    assert d["FlowSOM"] == {"cell type": [(1, "T"), (2, "B")], "lineage": [(1, "lym")]}
+    assert d["Leiden"] == {"": [(1, "x"), (2, "y")]}               # empty and "NA" both mean no name
+    assert d["batch_no"] == {"batch": [(1, "b1")]}
+    assert "" not in d
+
+
+def test_a_flowbunch_without_the_sheets_or_the_file_gives_none(tmp_path):
+    _sheets(tmp_path / "old.xlsx", analysis=False, dictionary=False)
+    for read in (mt.read_clusterings, mt.read_dictionary):
+        assert read(tmp_path / "old.xlsx") is None
+        assert read(tmp_path / "nope.xlsx") is None
+    assert mt.try_read_table(tmp_path / "old.xlsx", "pheno").columns == ["file_no", "file_name"]
+    assert mt.try_read_table(tmp_path / "old.xlsx", "analysis") is None
+
+
+def test_flowbunch_names_ignores_lock_and_other_files(tmp_path):
+    for name in ("b-flowBunch.rds", "a-fcsBunch.RData", "~$c-flowBunch.rds", ".d-flowBunch.rds",
+                 "e-meta.xlsx", "f-flowBunch.rds.bak"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "g-flowBunch.rds").mkdir()                         # a folder is not a file
+    assert mt.flowbunch_names(tmp_path) == ["a", "b"]
+    assert mt.flowbunch_names(str(tmp_path)) == ["a", "b"]
