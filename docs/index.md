@@ -38,3 +38,7 @@ A flowBunch gathers a set of FCS files with the description of the files and of 
 ## All plugins
 
 Each tool has its own help page in the [list of plugins](https://samgg.github.io/cytoflowplugins/).
+
+## Writing a plugin
+
+A new tool is a folder with a small form and an R script: see [Writing a plugin](writing_a_plugin.html).
