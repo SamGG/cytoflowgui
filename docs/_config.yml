@@ -1,0 +1,9 @@
+title: cytoflow
+description: Flow, spectral and mass cytometry analyses with plugins
+theme: jekyll-theme-primer
+# Developer notes: not pages of the website.
+exclude:
+  - flowbunch_metadata_rules.md
+  - releasing_updates.md
+  - testing_a_release.md
+  - writing_a_plugin.md
