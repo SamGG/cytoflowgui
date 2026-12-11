@@ -3,6 +3,7 @@ description: Flow, spectral and mass cytometry analyses with plugins
 theme: jekyll-theme-primer
 # Developer notes: not pages of the website.
 exclude:
+  - flowbunch_cells_format.md
   - flowbunch_metadata_rules.md
   - releasing_updates.md
   - testing_a_release.md
