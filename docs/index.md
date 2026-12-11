@@ -19,6 +19,8 @@ later one.
 3. Create or open a workspace.
 4. Choose a tool in the menus, fill in the parameters and click **Run**.
 
+More in [Detailed installation](installation.html).
+
 ## A typical analysis with a flowBunch
 
 A flowBunch gathers a set of FCS files with the description of the files and of the channels.
