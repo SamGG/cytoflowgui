@@ -64,7 +64,7 @@ def test_manifest_keeps_the_lineage_of_the_export_and_of_the_files():
     assert [(i.param, i.folder, i.lineage) for i in m.inputs] == [
         ("export_dir", True, True), ("analyzed_file", False, True),
         ("labels_file", False, True), ("labels_dir", True, True)]
-    assert "cytoElements>=0.1.6" in m.r_specs()
+    assert "cytoElements>=0.2.0" in m.r_specs()
 
 
 def test_roles_are_guessed_from_the_names():
@@ -267,7 +267,10 @@ out <- run("flowbunch_import_analysis", "import", params(analyze(500), file.path
 check(is.null(out$error), paste("import:", out$error))
 back <- suppressMessages(fb_open(project_dir = file.path(out$step, "data"), from = "rdata", check_fcs = FALSE))
 check(nrow(back@exprs) == 500, "the cells are saved")
-check(all(c("UMAP_1", "UMAP_2", "leiden", "file_no", "cell_no", "condition_no") %in% colnames(back@exprs)), "columns")
+check(all(c("UMAP_1", "UMAP_2", "leiden", "file_no", "cell_no") %in% colnames(back@exprs)), "columns")
+# the code of the condition reads back (rebuilt from file_no when it was not stored)
+check("condition_no" %in% colnames(back@exprs), "pheno codes read back")
+check(file.exists(file.path(out$step, "data", "demo-cells", "key.npy")), "the cells in blocks")
 check(!anyDuplicated(colnames(back@exprs)), "no column twice")
 check(all(abs(back@exprs$UMAP_1 - back@exprs$CD3 / 1000) < 1e-5), "each cell has its coordinates")
 check(identical(back@procs$analysis$type, rep(c("dr", "cluster"), c(4, 2))), "the description of the analysis")
@@ -310,7 +313,7 @@ check(file.exists(file.path(two$step, "reports", "astrolabe", "lineage", "leiden
 efb <- suppressMessages(fb_open(project_dir = export_dir, from = "rdata", check_fcs = FALSE))
 efb <- fb_tr_set_table(efb, data.frame(channel = c("CD3", "CD4"), method = "asinh", params = 150,
                                        c_min = c(1, NA), c_max = c(4, 5)))
-saveRDS(efb, list.files(export_dir, "flowBunch[.]rds$", full.names = TRUE))
+invisible(suppressMessages(fb_write(efb)))
 colours <- run("flowbunch_import_analysis", "colours",
                c(params(analyze(600)), list(mfi_color_scale = "Blues 3", mfi_color_scaling = "c_values")))
 check(is.null(colours$error), paste("c_values:", colours$error))

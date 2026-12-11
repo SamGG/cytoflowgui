@@ -59,7 +59,7 @@ def test_no_draft_and_no_edited_metadata(tool):
 def test_form_checks_the_folder_and_the_count_column(tool, tmp_path):
     assert "Select the folder" in tool.validate()
     tool.flowbunch_dir.edit.setText(str(tmp_path))
-    assert "No flowBunch snapshot" in tool.validate()
+    assert "No flowBunch (<name>-meta.json)" in tool.validate()
     (tmp_path / "one-flowBunch.rds").write_bytes(b"")
     assert tool.validate() is None
     tool.count_col.setText("  ")

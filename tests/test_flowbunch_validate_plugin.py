@@ -49,7 +49,7 @@ def test_flowbunch_names_ignore_temporary_and_lock_files(tmp_path):
 def test_form_checks_the_folder_and_the_file(tool, tmp_path):
     assert "Select the folder" in tool.validate()
     tool.flowbunch_dir.edit.setText(str(tmp_path))
-    assert "No flowBunch snapshot" in tool.validate()
+    assert "No flowBunch (<name>-meta.json)" in tool.validate()
     (tmp_path / "one-flowBunch.rds").write_bytes(b"")
     assert tool.validate() is None                                   # the edited file is optional
     (tmp_path / "two-flowBunch.rds").write_bytes(b"")

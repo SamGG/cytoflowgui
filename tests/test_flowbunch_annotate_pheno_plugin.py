@@ -40,7 +40,7 @@ def test_manifest_is_valid():
     assert [(i.param, i.folder, i.lineage) for i in m.inputs] == [
         ("flowbunch_dir", True, True), ("meta_file", False, False)]
     assert {"cytoElements", "knitr", "jsonlite"} <= set(m.requires_r)
-    assert m.r_min["cytoElements"] == "0.1.4" and m.min_app == "0.13.0"
+    assert m.r_min["cytoElements"] == "0.2.0" and m.min_app == "0.13.0"
 
 
 def test_the_script_reads_the_parameters_the_form_writes():

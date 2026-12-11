@@ -64,7 +64,7 @@ def test_form_checks_the_answers(tool, tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     tool.flowbunch_dir.edit.setText(str(empty))
-    assert "No flowBunch snapshot" in tool.validate()
+    assert "No flowBunch (<name>-meta.json)" in tool.validate()
     assert tool.run_btn.text() == "Open the editor"
 
 

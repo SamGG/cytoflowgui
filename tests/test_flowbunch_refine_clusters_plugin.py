@@ -63,7 +63,7 @@ def test_manifest_is_valid_and_has_three_stages():
     assert (m.interactive_prepare, m.interactive_python, m.interactive_app) == ("prepare.R", "launch.py", "")
     assert [(i.param, i.folder, i.lineage) for i in m.inputs] == [("flowbunch_dir", True, True)]
     assert {"cytoElements", "knitr", "jsonlite", "DT"} <= set(m.requires_r) and "shiny" not in m.requires_r
-    assert m.r_min["cytoElements"] == "0.1.6"
+    assert m.r_min["cytoElements"] == "0.2.0"
     assert Version(m.min_app) <= Version(__version__) and (PLUGIN / "help.html").is_file()
 
 

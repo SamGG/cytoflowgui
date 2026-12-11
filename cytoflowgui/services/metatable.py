@@ -4,8 +4,9 @@ copies `analysis` and `dictionary`, see `read_clusterings` and `read_dictionary`
 `read_table` loads one sheet into a `Table`, which answers the questions a plugin form asks (which columns,
 which values in a column, which rows hold a given value). `add_column` and `drop_column` edit one sheet of a
 file in place: call them on a draft (`services/drafts.py`), never on the output of a step. Nothing here needs
-R or a widget. The xlsx is an editable copy of the flowBunch: it can differ from the snapshot (`.rds`) when
-it was edited in Excel, so the caller says which file it read.
+R or a widget. The xlsx is an editable copy of the flowBunch: it can differ from the flowBunch itself
+(`<name>-meta.json`, read by `services/fbstore.py`; `.rds` before cytoElements 0.2.0) when it was edited in
+Excel, so the caller says which file it read.
 
     t = read_table(path, "pheno")
     t.columns                      # ['file_name', 'batch', ...]
@@ -25,8 +26,8 @@ import openpyxl
 
 SHEETS = ("pheno", "panel")
 XLSX_EXT = {".xlsx", ".xlsm"}
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 
 
 class MetaError(Exception):
