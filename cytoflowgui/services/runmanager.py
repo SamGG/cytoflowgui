@@ -348,6 +348,13 @@ class RunManager(QObject):
             self._schedule_flush()
             self.changed.emit()
 
+    def set_tag(self, step_id: str, level: int) -> None:
+        """Set the tag level of a step, 0 (none) to 5."""
+        if self.registry and step_id in self.registry.steps and not self.registry.ws.read_only:
+            self.registry.set_tag(step_id, level)
+            self._schedule_flush()
+            self.changed.emit()
+
     def cancel(self, step_id: str) -> None:
         run = self._runs.get(step_id)
         if run:

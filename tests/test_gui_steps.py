@@ -13,7 +13,7 @@ from cytoflowgui.manifest import read_manifest
 from cytoflowgui.services import steps
 from cytoflowgui.services.runmanager import RunManager
 from cytoflowgui.services.workspace import Workspace
-from cytoflowgui.steps_panel import StepsPanel
+from cytoflowgui.steps_panel import COL, TAG_FILTERS, StepsPanel
 
 from helpers import make_plugin, make_step
 
@@ -189,7 +189,7 @@ def test_panel_tree_and_lineage_focus(env):
     assert [root.child(i).text(0) for i in range(root.childCount())] == [c.id, b.id]   # newest first
     items = {i.text(0): i for i in panel._all_items()}
     assert items[d.id].parent() is items[b.id]                                      # under its first parent
-    assert items[d.id].text(7) == f"{b.id}, {c.id}"                                 # all its inputs are listed
+    assert items[d.id].text(COL["inputs"]) == f"{b.id}, {c.id}"                                 # all its inputs are listed
     panel.set_focus(b.id)                                                           # ancestors and descendants of b
     panel.tree_check.setChecked(False)
     assert sorted(column(panel, 0)) == sorted([a.id, b.id, d.id]) and not panel.banner_row.isHidden()
@@ -210,7 +210,7 @@ def test_panel_details_comment_and_links(env):
     assert rm.registry.steps[b.id].comment == "changed in the panel"
     side = json.loads((rm.registry.step_dir(b) / "step.json").read_text(encoding="utf-8"))
     assert side["comment"] == "changed in the panel" and side["label"] == "split T"     # the label is fixed
-    assert column(panel, 6)[column(panel, 0).index(b.id)] == "changed in the panel"
+    assert column(panel, COL["comment"])[column(panel, 0).index(b.id)] == "changed in the panel"
     panel.select_step(d.id)
     panel.search.setText("nothing matches this")
     panel._link(f"step:{a.id}")                                                         # a link clears the filters
@@ -229,11 +229,54 @@ def test_panel_read_only_blocks_comment(env, tmp_path):
     assert ro.registry.steps[a.id].comment == ""
 
 
+def test_panel_tags_set_shown_and_filtered(env):
+    from PySide6.QtGui import QKeyEvent
+    ws, rm, _, _ = env
+    a, b, c, d = build_history(rm)
+    panel = StepsPanel(rm)
+    panel.select_step(b.id)
+    panel.tag_box.activated.emit(2)                                                 # details pane
+    assert rm.registry.steps[b.id].tag == 2 and panel.tag_box.currentIndex() == 2
+    panel.select_step(c.id)
+    QApplication.sendEvent(panel.tree, QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_5,
+                                                 Qt.KeyboardModifier.NoModifier, "5"))   # key 5
+    assert rm.registry.steps[c.id].tag == 5
+    rm.set_tag(a.id, 1)
+    assert column(panel, COL["tag"]) == ["", "★★★★★", "★★", "★"]                   # d, c, b, a
+    texts = [t for t, _ in TAG_FILTERS]
+    assert texts == ["All tags", "★ or more", "★★ or more", "★★★ or more", "★★★★ or more", "★★★★★", "Not tagged"]
+    panel.tag_filter.setCurrentText("★★ or more")
+    assert column(panel, 0) == [c.id, b.id]
+    panel.status_box.setCurrentText("failed")                                       # combined with the status
+    assert column(panel, 0) == [c.id]
+    panel.status_box.setCurrentIndex(0)
+    panel.tag_filter.setCurrentText("★★★★★")
+    assert column(panel, 0) == [c.id]
+    panel.tag_filter.setCurrentText("Not tagged")
+    assert column(panel, 0) == [d.id]
+    assert StepsPanel(rm).tag_filter.currentText() == "Not tagged"                  # remembered
+    panel.select_step(b.id)                                                         # hidden: filters cleared
+    assert panel._current == b.id and panel.tag_filter.currentIndex() == 0
+    panel.tag_filter.setCurrentIndex(0)
+
+
+def test_panel_read_only_blocks_tags(env):
+    ws, rm, _, _ = env
+    a = make_step(rm.registry, "a")
+    ro = RunManager()
+    ro.set_workspace(Workspace.open(ws.root, read_only=True))
+    panel = StepsPanel(ro)
+    panel.select_step(a.id)
+    assert not panel.tag_box.isEnabled()
+    ro.set_tag(a.id, 3)
+    assert ro.registry.steps[a.id].tag == 0
+
+
 def test_running_step_shows_elapsed_time(env):
     ws, rm, _, _ = env
     s = rm.registry.create("demo", "1.0.0", "live")
     panel = StepsPanel(rm)
     panel.refresh()
-    assert column(panel, 3) == ["running"]
+    assert column(panel, COL["status"]) == ["running"]
     panel._tick()
-    assert column(panel, 5)[0].endswith("s")
+    assert column(panel, COL["duration"])[0].endswith("s")

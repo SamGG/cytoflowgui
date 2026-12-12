@@ -22,7 +22,8 @@ SIDECAR = "step.json"
 SCHEMA = 1
 COLUMNS = ["id", "label", "plugin", "plugin_version", "comment", "inputs", "status", "started_at",
            "exit_code", "finished_at", "html_report", "data_folder", "report_folder",
-           "app_version", "pid", "rerun_of"]
+           "app_version", "pid", "rerun_of", "tag"]
+MAX_TAG = 5                         # tag level of a step: 0 (none) to MAX_TAG
 RUNNING, OK, FAILED, CANCELLED = "running", "ok", "failed", "cancelled"
 INTERRUPTED, MISSING, DELETED, UNKNOWN = "interrupted", "missing", "deleted", "unknown"
 TOMBSTONES = "tombstones.json"      # in .cytoflow: steps whose folder is gone (deleted or missing)
@@ -68,6 +69,14 @@ def _cell(value, guard: bool = False) -> str:
     return "'" + text if guard and text[:1] in ("=", "+", "-", "@") else text
 
 
+def tag_level(value) -> int:
+    """A tag level from any value: an integer from 0 to MAX_TAG (0 when it is not a number)."""
+    try:
+        return min(MAX_TAG, max(0, int(value)))
+    except (TypeError, ValueError):
+        return 0
+
+
 @dataclass
 class Step:
     id: str
@@ -92,6 +101,10 @@ class Step:
     input_files: list[dict] = field(default_factory=list)   # what each input parameter pointed to
     params: dict = field(default_factory=dict)            # the plugin parameters, for a later re-run
     stage: str = ""               # while running, for an interactive plugin: "interactive" then "render"
+    tag: int = 0                  # level given by the user, 0 (none) to MAX_TAG; a re-run starts at 0
+
+    def __post_init__(self):
+        self.tag = tag_level(self.tag)
 
     def row(self) -> dict[str, str]:
         return {
@@ -101,7 +114,7 @@ class Step:
             "exit_code": _cell(self.exit_code), "finished_at": self.finished_at,
             "html_report": self.html_report, "data_folder": self.data_folder,
             "report_folder": self.report_folder, "app_version": self.app_version,
-            "pid": _cell(self.pid), "rerun_of": self.rerun_of,
+            "pid": _cell(self.pid), "rerun_of": self.rerun_of, "tag": str(self.tag),
         }
 
     def to_json(self) -> dict:
@@ -191,7 +204,8 @@ class StepRegistry:
                         inputs=[i for i in row.get("inputs", "").split(";") if i], status=MISSING,
                         started_at=row.get("started_at", ""), finished_at=row.get("finished_at", ""),
                         exit_code=int(code) if code.lstrip("-").isdigit() else None,
-                        app_version=row.get("app_version", ""), rerun_of=row.get("rerun_of", ""))
+                        app_version=row.get("app_version", ""), rerun_of=row.get("rerun_of", ""),
+                        tag=row.get("tag", 0))
             self.steps[sid] = step
             self._save_tomb(step)
             self.dirty = True
@@ -345,6 +359,11 @@ class StepRegistry:
     def set_comment(self, sid: str, text: str) -> None:
         step = self.steps[sid]
         step.comment = text.strip()
+        self.save(step)
+
+    def set_tag(self, sid: str, level) -> None:
+        step = self.steps[sid]
+        step.tag = tag_level(level)
         self.save(step)
 
     # ---- the TSV index

@@ -72,6 +72,38 @@ def test_tsv_format(reg):
     assert not reg.dirty
 
 
+def test_tag_level_is_saved_clamped_and_listed(reg):
+    a = reg.create("p", "1")
+    assert a.tag == 0
+    reg.set_tag(a.id, 3)
+    side = json.loads((reg.step_dir(a) / "step.json").read_text(encoding="utf-8"))
+    assert side["tag"] == 3
+    reg.set_tag(a.id, 9)
+    assert reg.steps[a.id].tag == 5
+    reg.set_tag(a.id, "x")
+    assert reg.steps[a.id].tag == 0
+    reg.set_tag(a.id, 4)
+    reg.write_tsv()
+    row = dict(zip(steps.COLUMNS, reg.ws.registry_path.read_text("utf-8-sig").splitlines()[1].split("\t")))
+    assert row["tag"] == "4"
+    again = reg.create("p", "1", rerun_of=a.id)                      # a re-run starts untagged
+    assert again.tag == 0
+    fresh = steps.StepRegistry(reg.ws)
+    fresh.load()
+    assert fresh.steps[a.id].tag == 4
+
+
+def test_a_step_saved_without_tag_reads_as_untagged(reg):
+    a = reg.create("p", "1")
+    f = reg.step_dir(a) / "step.json"
+    data = json.loads(f.read_text(encoding="utf-8"))
+    del data["tag"]
+    f.write_text(json.dumps(data), encoding="utf-8")
+    fresh = steps.StepRegistry(reg.ws)
+    fresh.load()
+    assert fresh.steps[a.id].tag == 0
+
+
 def test_locked_tsv_loses_nothing(reg, monkeypatch):
     s = reg.create("p", "1")
     real = os.replace

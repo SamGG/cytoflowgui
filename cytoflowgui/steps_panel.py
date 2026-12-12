@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit,
@@ -11,12 +11,26 @@ from PySide6.QtWidgets import (
 )
 
 from .services.runmanager import LOG_FILE, RunError, RunManager
-from .services.steps import RUNNING, Step, duration_text, local_time
+from .services.settings import settings
+from .services.steps import MAX_TAG, RUNNING, Step, duration_text, local_time
 
-COLUMNS = [("ID", "id"), ("Label", "label"), ("Plugin", "plugin"), ("Status", "status"),
+COLUMNS = [("ID", "id"), ("Label", "label"), ("Tag", "tag"), ("Plugin", "plugin"), ("Status", "status"),
            ("Started", "started"), ("Duration", "duration"), ("Comment", "comment"),
            ("Inputs", "inputs"), ("Exit code", "exit_code"), ("Versions", "versions")]
+COL = {key: i for i, (_, key) in enumerate(COLUMNS)}
 HIDDEN = {"exit_code", "versions"}
+TAG_FILTER_KEY = "steps/tag_filter"
+
+
+def stars(level: int) -> str:
+    return "★" * level
+
+
+# the tag filter: (text, test of a tag level); "N or more", the top level alone, then the untagged steps
+TAG_FILTERS = [("All tags", lambda t: True)]
+TAG_FILTERS += [(stars(n) + (" or more" if n < MAX_TAG else ""), lambda t, n=n: t >= n) for n in range(1, MAX_TAG + 1)]
+TAG_FILTERS += [("Not tagged", lambda t: t == 0)]
+TAG_CHOICES = ["No tag"] + [stars(n) for n in range(1, MAX_TAG + 1)]     # index = level
 STATUS_COLORS = {"running": "#757575", "ok": "#2e7d32", "failed": "#c62828", "cancelled": "#b26a00",
                  "interrupted": "#b26a00", "missing": "#c62828", "deleted": "#9e9e9e", "unknown": "#757575"}
 LOG_TAIL_BYTES = 200_000
@@ -41,6 +55,12 @@ class StepsPanel(QDockWidget):
         self.status_box.addItems(["All statuses", "running", "ok", "failed", "cancelled", "interrupted", "missing",
                                   "deleted", "unknown"])
         self.plugin_box.addItem("All plugins")
+        self.tag_filter = QComboBox()
+        self.tag_filter.addItems([text for text, _ in TAG_FILTERS])
+        self.tag_filter.setToolTip("Show the steps by tag level (keys 0 to 5 set the tag of the selected step)")
+        saved = self.tag_filter.findText(str(settings().value(TAG_FILTER_KEY, "")))
+        self.tag_filter.setCurrentIndex(max(0, saved))
+        self.tag_filter.currentTextChanged.connect(lambda text: settings().setValue(TAG_FILTER_KEY, text))
         self.tree_check = QCheckBox("Lineage tree")
         self.tree_check.setToolTip("Show each step under the step it uses as input")
         self.banner = QLabel()
@@ -57,6 +77,7 @@ class StepsPanel(QDockWidget):
         top.addWidget(self.search, 1)
         top.addWidget(self.status_box)
         top.addWidget(self.plugin_box)
+        top.addWidget(self.tag_filter)
         top.addWidget(self.tree_check)
 
         # ---- table
@@ -73,6 +94,7 @@ class StepsPanel(QDockWidget):
         for i, (_, key) in enumerate(COLUMNS):
             self.tree.setColumnHidden(i, key in HIDDEN)
         self.tree.setColumnWidth(0, 120)
+        self.tree.installEventFilter(self)           # keys 0 to 5: tag of the selected step
 
         # ---- details
         self.d_title, self.d_status, self.d_inputs = QLabel(), QLabel(), QLabel()
@@ -83,6 +105,13 @@ class StepsPanel(QDockWidget):
         self.comment = QLineEdit()
         self.comment.setPlaceholderText("comment")
         self.comment.editingFinished.connect(self._save_comment)
+        self.tag_box = QComboBox()
+        self.tag_box.addItems(TAG_CHOICES)
+        self.tag_box.setToolTip("Tag level of the step, to find it with the tag filter")
+        self.tag_box.activated.connect(lambda level: self._current and self.runs.set_tag(self._current, level))
+        comment_row = QHBoxLayout()
+        comment_row.addWidget(self.comment, 1)
+        comment_row.addWidget(self.tag_box)
         self.params_view = QPlainTextEdit(readOnly=True)
         self.params_view.setMaximumHeight(90)
         self.log_view = QPlainTextEdit(readOnly=True)
@@ -109,8 +138,11 @@ class StepsPanel(QDockWidget):
         detail = QWidget()
         dl = QVBoxLayout(detail)
         dl.setContentsMargins(0, 4, 0, 0)
-        for w in (self.d_title, self.d_status, self.comment, self.d_inputs, self.params_view):
-            dl.addWidget(w)
+        dl.addWidget(self.d_title)
+        dl.addWidget(self.d_status)
+        dl.addLayout(comment_row)
+        dl.addWidget(self.d_inputs)
+        dl.addWidget(self.params_view)
         dl.addLayout(buttons)
         dl.addWidget(QLabel("Console"))
         dl.addWidget(self.log_view, 1)
@@ -130,7 +162,8 @@ class StepsPanel(QDockWidget):
 
         # ---- wiring
         for sig in (self.search.textChanged, self.status_box.currentIndexChanged,
-                    self.plugin_box.currentIndexChanged, self.tree_check.toggled):
+                    self.plugin_box.currentIndexChanged, self.tag_filter.currentIndexChanged,
+                    self.tree_check.toggled):
             sig.connect(lambda *_: self.refresh())
         runs.changed.connect(self.refresh)
         runs.run_output.connect(self._on_output)
@@ -162,10 +195,13 @@ class StepsPanel(QDockWidget):
         status = self.status_box.currentText()
         plugin = self.plugin_box.currentText()
         needle = self.search.text().strip().lower()
+        tag_ok = TAG_FILTERS[max(0, self.tag_filter.currentIndex())][1]
         out = []
         for sid in ids:
             s = steps[sid]
             if status != "All statuses" and s.status != status:
+                continue
+            if not tag_ok(s.tag):
                 continue
             if plugin != "All plugins" and s.plugin != plugin:
                 continue
@@ -229,7 +265,7 @@ class StepsPanel(QDockWidget):
 
     def _make_item(self, s: Step) -> QTreeWidgetItem:
         cells = {
-            "id": s.id, "label": s.label, "plugin": s.plugin, "status": s.status,
+            "id": s.id, "label": s.label, "tag": stars(s.tag), "plugin": s.plugin, "status": s.status,
             "started": local_time(s.started_at), "duration": duration_text(s.started_at, s.finished_at),
             "comment": s.comment, "inputs": ", ".join(s.inputs),
             "exit_code": "" if s.exit_code is None else str(s.exit_code),
@@ -237,7 +273,7 @@ class StepsPanel(QDockWidget):
         }
         item = QTreeWidgetItem([cells[key] for _, key in COLUMNS])
         item.setData(0, Qt.ItemDataRole.UserRole, s.id)
-        item.setForeground(3, QBrush(QColor(STATUS_COLORS.get(s.status, "gray"))))
+        item.setForeground(COL["status"], QBrush(QColor(STATUS_COLORS.get(s.status, "gray"))))
         return item
 
     def _tick(self) -> None:
@@ -246,7 +282,17 @@ class StepsPanel(QDockWidget):
         for item in self._all_items():
             s = steps.get(item.data(0, Qt.ItemDataRole.UserRole))
             if s and s.status == RUNNING:
-                item.setText(5, duration_text(s.started_at))
+                item.setText(COL["duration"], duration_text(s.started_at))
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        """Keys 0 to 5 in the list set the tag level of the selected step."""
+        if obj is self.tree and event.type() == QEvent.Type.KeyPress and event.modifiers() in (
+                Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+            text = event.text()
+            if len(text) == 1 and text.isdigit() and int(text) <= MAX_TAG and self._current:
+                self.runs.set_tag(self._current, int(text))
+                return True
+        return super().eventFilter(obj, event)
 
     # ---- selection and details
     def _select(self, item) -> None:
@@ -277,6 +323,7 @@ class StepsPanel(QDockWidget):
         self.search.clear()                          # hidden by a filter: show everything and retry
         self.status_box.setCurrentIndex(0)
         self.plugin_box.setCurrentIndex(0)
+        self.tag_filter.setCurrentIndex(0)
         self._focus = None
         self.refresh()
         self._focus_item(sid)
@@ -285,6 +332,8 @@ class StepsPanel(QDockWidget):
         s = self._steps().get(sid) if sid else None
         ro = bool(self._registry() and self._registry().ws.read_only)
         self.comment.setReadOnly(ro or s is None)
+        self.tag_box.setEnabled(not ro and s is not None)
+        self.tag_box.setCurrentIndex(s.tag if s else 0)
         for b in (self.report_btn, self.data_btn, self.reports_btn, self.folder_btn, self.cancel_btn, self.rerun_btn,
                   self.editor_btn):
             b.setEnabled(False)
@@ -414,6 +463,12 @@ class StepsPanel(QDockWidget):
         again = menu.addAction("Re-run with the same parameters…", lambda: self.rerun_requested.emit(s.id))
         again.setEnabled(bool(s.params) and s.status != RUNNING and not self._registry().ws.read_only)
         menu.addAction("Show lineage (ancestors and descendants)", lambda: self.set_focus(s.id))
+        tags = menu.addMenu("Tag")
+        tags.setEnabled(not self._registry().ws.read_only)
+        for level, text in enumerate(TAG_CHOICES):
+            act = tags.addAction(f"{text}\t{level}", lambda level=level: self.runs.set_tag(s.id, level))
+            act.setCheckable(True)
+            act.setChecked(s.tag == level)
         menu.addSeparator()
         for text, rel in (("Open report", s.html_report), ("Open data folder", s.data_folder),
                           ("Open reports folder", s.report_folder)):
