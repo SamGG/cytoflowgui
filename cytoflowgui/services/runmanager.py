@@ -15,6 +15,7 @@ from .lineage import resolve_inputs
 from .runner import R_APP_EXPR, RScriptRunner, python_executable
 from .steps import CANCELLED, FAILED, OK, StepError, StepRegistry, Step, iso_utc
 from .workspace import REGISTRY_FILE, Workspace
+from .wsoptions import write_step_copy
 
 PARAMS_FILE, LOG_FILE = "run_parameters.json", "console.log"
 HELPERS_DIR = Path(__file__).resolve().parents[1] / "rhelpers"      # helpers.R, footer.Rmd, shiny_session.R
@@ -161,6 +162,8 @@ class RunManager(QObject):
                 helpers_dir=_posix(str(HELPERS_DIR)),
                 input_step_ids=parents,
                 input_steps={r.param: r.step for r in refs})
+            # the options of the workspace as they are now: the step keeps what it used
+            cfg["workspace_options"] = _posix(str(write_step_copy(reg.ws, d)))
             if manifest.interactive:         # where the editor writes its answer, read by the script
                 cfg["interactive_result"] = _posix(str(d / RESULT_FILE))
             pfile = d / PARAMS_FILE

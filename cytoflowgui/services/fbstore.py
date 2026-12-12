@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 
 FORMAT = "cytoElements flowBunch"
-VERSION = 1
+VERSION = 2   # 2: slot analysis (1: in procs$analysis)
 META = "{}-meta.json"
 _SPECIAL = {"NaN": math.nan, "Inf": math.inf, "-Inf": -math.inf}
 

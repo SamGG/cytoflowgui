@@ -140,7 +140,7 @@ def test_ai_tab_saves_tests_and_removes(app, monkeypatch):
     monkeypatch.setattr(claude, "check_key", lambda key: (tested.append(key) or (True, "The key works.")))
     d = PreferencesDialog()
     s = d.claude
-    assert d.tabs.tabText(3) == "AI" and d.tabs.widget(3).isAncestorOf(s)
+    assert d.tabs.tabText(1) == "AI" and d.tabs.widget(1).isAncestorOf(s)
     assert s.key.echoMode() == QLineEdit.EchoMode.Password
     assert s.status.text() == "no key" and not s.test.isEnabled() and not s.remove.isEnabled()
     s.key.setText(KEY)

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from .ai_prefs import ClaudeSection
 from .services.apikeys import KeyStoreError
-from .services.preferences import PREFERENCES, preference, set_preference
+from .services.preferences import set_preference
 from .services.settings import plugins_dir, settings
 from .theme import DEFAULT_THEME, THEMES, apply_theme
 
@@ -107,9 +107,6 @@ class PreferencesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Preferences")
         self.setMinimumWidth(560)
-        self.rscript = FilePicker("Rscript (Rscript*);;All files (*)")
-        self.rscript.edit.setText(str(settings().value("R/rscript", "") or ""))
-        self.rscript.edit.setPlaceholderText("empty = detect automatically")
         self.theme = QComboBox()
         for key, label in THEMES.items():
             self.theme.addItem(label, key)
@@ -118,30 +115,16 @@ class PreferencesDialog(QDialog):
         general = QFormLayout()
         general.addRow("Appearance:", self.theme)
         general.addRow("Plugins folder:", QLabel(str(plugins_dir())))
-        engines = QFormLayout()
-        engines.addRow("Rscript executable:", self.rscript)
-        self.choices: dict[str, QComboBox] = {}            # preference name -> its list
-        heatmap = QGroupBox("MFI heatmap")
-        rows = QFormLayout(heatmap)
-        for name in ("mfi_color_scale", "mfi_color_scaling"):
-            spec = PREFERENCES[name]
-            combo = QComboBox()
-            for value, text in spec.choices.items():
-                combo.addItem(text, value)
-            combo.setCurrentIndex(combo.findData(preference(name)))
-            combo.setToolTip(spec.tooltip)
-            rows.addRow(f"{spec.label}:", combo)
-            self.choices[name] = combo
-        graphs = QVBoxLayout()
-        graphs.addWidget(heatmap)
+        # the Rscript executable is chosen in ? > Check setup…; the colour scales of the graphs are options of
+        # the workspace (Workspace > Workspace options…)
+        self.choices: dict[str, QComboBox] = {}            # preference name -> its list (none defined now)
         self.claude = ClaudeSection()
         ai = QVBoxLayout()
         ai.addWidget(self.claude)
-        for title, layout in (("General", general), ("Engines", engines), ("Graphs", graphs), ("AI", ai)):
+        for title, layout in (("General", general), ("AI", ai)):
             page = QWidget()
             page.setLayout(layout)
             self.tabs.addTab(page, title)
-        graphs.addStretch(1)
         ai.addStretch(1)
         ok, cancel = QPushButton("OK"), QPushButton("Cancel")
         ok.setDefault(True)
@@ -162,7 +145,6 @@ class PreferencesDialog(QDialog):
             QMessageBox.warning(self, "API key", str(e))
             return
         s = settings()
-        s.setValue("R/rscript", self.rscript.path())
         s.setValue("ui/theme", self.theme.currentData())
         apply_theme(self.theme.currentData())
         s.sync()

@@ -269,8 +269,8 @@ def _texts(table: Table, name: str) -> list[str] | None:
 
 def read_clusterings(meta: str | Path) -> list[tuple[str, str]] | None:
     """[(channel, name)] of the clusterings (type `cluster`) of the sheet `analysis` of `<name>-meta.xlsx`, a
-    derived copy of `fb@procs$analysis`. None when the file or the sheet is not there (the Python side cannot
-    read the `.rds`)."""
+    derived copy of `fb@analysis`. None when the file or the sheet is not there (the Python side cannot read the
+    `.rds`)."""
     table = try_read_table(meta, "analysis")
     if table is None:
         return None
@@ -279,6 +279,68 @@ def read_clusterings(meta: str | Path) -> list[tuple[str, str]] | None:
         return None
     names = name or channel
     return [(c, n or c) for c, n, k in zip(channel, names, kind) if k.strip().lower() == "cluster" and c]
+
+
+def _value(text: str) -> str | None:
+    """A cell of a derived sheet: None when empty or NA (as R writes a missing value)."""
+    text = text.strip()
+    return None if not text or text.upper() == "NA" else text
+
+
+def read_analysis_info(meta: str | Path) -> dict[str, dict] | None:
+    """{name: {type, step_id, source, method, params, markers, created_at}} of the sheet `analysis_info` of
+    `<name>-meta.xlsx`, a derived copy of `fb@analysis_info`: where each analysis comes from. `markers` is the list
+    of the channels the analysis was computed on (empty when not known), `params` the JSON text of the parameters;
+    a value not known is None. None when there is no such sheet (flowBunch written by an older version)."""
+    table = try_read_table(meta, "analysis_info")
+    if table is None:
+        return None
+    names = _texts(table, "name")
+    if names is None:
+        return None
+    fields = ("type", "step_id", "source", "method", "params", "markers", "created_at")
+    columns = {f: _texts(table, f) or [""] * len(names) for f in fields}
+    out: dict[str, dict] = {}
+    for i, name in enumerate(names):
+        if not name.strip():
+            continue
+        info = {f: _value(columns[f][i]) for f in fields}
+        info["markers"] = [m.strip() for m in (info["markers"] or "").split(";") if m.strip()]
+        out[name.strip()] = info
+    return out
+
+
+def flowbunch_markers(folder: str | Path, name: str | None = None) -> list[tuple[str, str]] | None:
+    """[(label, channel)] of the panel of a flowBunch, for a `widgets.MarkerSelector`: the antigen (else the
+    channel) and the `fcs_colname` of each channel, in the order of the panel. Read from `<name>-meta.json` (the
+    flowBunch itself), else from the sheet `panel` of `<name>-meta.xlsx`. Every channel is listed (scatter and
+    time too). `name` may be omitted when the folder holds one flowBunch. None when nothing can be read."""
+    from cytoflowgui.services import fbstore      # numpy: loaded only when needed
+
+    folder = Path(folder)
+    names = [name] if name else flowbunch_names(folder) if folder.is_dir() else []
+    if not names and folder.is_dir():              # a folder with the xlsx only
+        names = sorted(f.name[:-len("-meta.xlsx")] for f in folder.glob("*-meta.xlsx")
+                       if not f.name.startswith(("~$", ".")))
+    if len(names) != 1:
+        return None
+    channels: list[str] | None = None
+    antigens: list[str] = []
+    try:
+        panel = fbstore.read_meta(folder, names[0]).slot("panel")
+    except fbstore.FlowBunchError:
+        panel = None
+    if isinstance(panel, dict) and panel.get("fcs_colname"):
+        channels = ["" if v is None else str(v) for v in panel["fcs_colname"]]
+        antigens = ["" if v is None else str(v) for v in (panel.get("antigen") or [None] * len(channels))]
+    else:
+        table = try_read_table(folder / f"{names[0]}-meta.xlsx", "panel")
+        if table is not None:
+            channels = _texts(table, "fcs_colname")
+            antigens = _texts(table, "antigen") or [""] * len(channels or [])
+    if channels is None:
+        return None
+    return [(_value(a) or c, c) for c, a in zip(channels, antigens) if c]
 
 
 def read_dictionary(meta: str | Path) -> dict[str, dict[str, list[tuple[int, str]]]] | None:

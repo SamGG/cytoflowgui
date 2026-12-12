@@ -203,7 +203,7 @@ fb@panel <- data.frame(fcs_colname = c("Nd142", "Nd143", "Time"), antigen = c("C
 fb@exprs <- data.frame(Nd142 = cl * 100 + runif(n, 0, 20), Nd143 = runif(n, 0, 300), Time = seq_len(n),
                        file_no = 1L, cell_no = seq_len(n), FlowSOM = cl, U1 = rnorm(n) + cl, U2 = rnorm(n))
 fb@options$transformed <- FALSE
-fb@procs$analysis <- data.frame(fcs_colname = c("U1", "U2", "FlowSOM"), name = c("UMAP", "UMAP", "FlowSOM"),
+fb@analysis <- data.frame(fcs_colname = c("U1", "U2", "FlowSOM"), name = c("UMAP", "UMAP", "FlowSOM"),
                                 type = c("dr", "dr", "cluster"), axis = c(1L, 2L, NA), stringsAsFactors = FALSE)
 fb@label <- data.frame(pheno_col = NA_character_, fcs_colname = "FlowSOM", level = 1:3,
                        label = c("T", "B", "NK"), stringsAsFactors = FALSE)
@@ -218,8 +218,10 @@ suppressPackageStartupMessages(library(cytoElements))
 args <- commandArgs(TRUE)
 step <- args[1]
 out <- fb_open(project_dir = file.path(step, "data"), from = "rdata", check_fcs = FALSE)
-a <- out@procs$analysis
+a <- fb_analysis(out)
 stopifnot(identical(tail(a$name, 1), "FlowSOM merged"))
+info <- fb_analysis_info(out)
+stopifnot(identical(tail(info$source, 1), "refine"), !is.na(tail(info$step_id, 1)))
 codes <- out@exprs[[tail(a$fcs_colname, 1)]]
 stopifnot(identical(sort(unique(codes)), c(1L, 3L)), sum(codes == 1L) == 400L)
 lab <- out@label[out@label$fcs_colname == tail(a$fcs_colname, 1), ]

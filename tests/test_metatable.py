@@ -261,3 +261,29 @@ def test_flowbunch_names_ignores_lock_and_other_files(tmp_path):
     (tmp_path / "g-flowBunch.rds").mkdir()                         # a folder is not a file
     assert mt.flowbunch_names(tmp_path) == ["a", "b"]
     assert mt.flowbunch_names(str(tmp_path)) == ["a", "b"]
+
+
+def test_the_provenance_comes_from_the_sheet_analysis_info(tmp_path):
+    path = tmp_path / "demo-meta.xlsx"
+    _book(path, {"analysis_info": [
+        ["name", "type", "step_id", "source", "method", "params", "markers", "created_at"],
+        ["UMAP", "dr", "AAAABCD", "computed", "umap", '{"k":15}', "CD3;CD4", "2026-12-12T10:00:00Z"],
+        ["FlowSOM", "cluster", None, "import", "NA", None, None, None],
+    ]})
+    info = mt.read_analysis_info(path)
+    assert info["UMAP"]["markers"] == ["CD3", "CD4"] and info["UMAP"]["params"] == '{"k":15}'
+    assert info["UMAP"]["step_id"] == "AAAABCD" and info["UMAP"]["type"] == "dr"
+    assert info["FlowSOM"] == {"type": "cluster", "step_id": None, "source": "import", "method": None,
+                               "params": None, "markers": [], "created_at": None}
+    _book(tmp_path / "old-meta.xlsx", {"pheno": [["file_name"], ["a.fcs"]]})
+    assert mt.read_analysis_info(tmp_path / "old-meta.xlsx") is None
+
+
+def test_the_markers_come_from_the_xlsx_without_json(tmp_path):
+    _book(tmp_path / "demo-meta.xlsx", {"panel": [
+        ["fcs_colname", "antigen"], ["FSC-A", None], ["Nd142Di", "CD19"], ["Time", "NA"]]})
+    assert mt.flowbunch_markers(tmp_path) == [("FSC-A", "FSC-A"), ("CD19", "Nd142Di"), ("Time", "Time")]
+    assert mt.flowbunch_markers(tmp_path / "nowhere") is None
+    _book(tmp_path / "other-meta.xlsx", {"panel": [["fcs_colname"], ["X"]]})
+    assert mt.flowbunch_markers(tmp_path) is None                     # two flowBunches: give the name
+    assert mt.flowbunch_markers(tmp_path, "other") == [("X", "X")]

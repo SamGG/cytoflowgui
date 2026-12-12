@@ -19,21 +19,9 @@ class Preference(NamedTuple):
         return next(iter(self.choices))
 
 
-# palettes built in R (grDevices::hcl.colors), no package needed: the value is the name R knows
-_PALETTES = {name: name for name in ("Viridis", "Cividis", "Inferno", "Plasma", "Rocket", "Mako")}
-_PALETTES.update({"Blue-Red 3": "Blue-Red", "RdBu": "RdBu", "RdYlBu": "RdYlBu", "Spectral": "Spectral",
-                  "YlOrRd": "YlOrRd", "Blues 3": "Blues", "Heat": "Heat", "Grays": "Grays"})
-
-PREFERENCES: dict[str, Preference] = {
-    "mfi_color_scale": Preference(
-        "graphs/mfi_color_scale", "Color scale", _PALETTES,
-        "Palette of the heatmaps of median intensities (MFI)."),
-    "mfi_color_scaling": Preference(
-        "graphs/mfi_color_scaling", "Color scaling", {"1-99%": "1-99%", "c_values": "c_values"},
-        "What gets the first and the last color, for each marker:\n"
-        "1-99%: the 1 % and 99 % quantiles of the cells;\n"
-        "c_values: c_min and c_max of the channel in the panel, in transformed units."),
-}
+# None for now: the colour scales of the graphs are options of the workspace (services/wsoptions.py), which
+# starts from the values once stored here under graphs/.
+PREFERENCES: dict[str, Preference] = {}
 
 
 def preference(name: str) -> str:

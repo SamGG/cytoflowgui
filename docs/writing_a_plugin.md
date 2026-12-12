@@ -49,9 +49,13 @@ A class derived from `ToolPlugin` (import it from `cytoflowgui.api`):
 | `apply_parameters(p)` | the inverse: fills the form, returns warnings; this enables **Re-run** |
 
 File fields come from `self.input_picker("<param>")`, for a `param` declared in `[[inputs]]`.
-`self.preference(name)` reads a preference of the user (**? > Preferences > Graphs**: `mfi_color_scale`,
-`mfi_color_scaling`, listed in `services/preferences.py`); add it to the parameters to pass it to the script, and
-refresh what shows it in `preferences_changed()`.
+The options of the workspace (**Workspace > Workspace options…**, listed in `services/wsoptions.py`: colour scales
+`mfi_color_scale`, `mfi_color_scaling`, `freq_color_scale`, `freq_color_scaling`, `density_color_scale`,
+`marker_color_scale`, the flag `density_contours` and the list `markers_order`) are given to every run: the core
+writes a copy in the step folder, `cfg$workspace_options`, and the script reads it with
+`opts <- read_workspace_options(cfg)` (every option, with its default when missing). Do not put them in the
+parameters. To show them in the form, read `self.workspace_option(name)` and refresh it in
+`workspace_options_changed()` (app 0.16.0).
 A plugin that calls the Claude API asks for the key in `plugin.toml`: `secrets = ["ANTHROPIC_API_KEY"]` under
 `[requires]` (with `app = "0.13.0"`). The key saved in **? > Preferences > AI**, or else the environment variable,
 is set for the R process of that plugin: read it with `Sys.getenv("ANTHROPIC_API_KEY")`. Run is refused without

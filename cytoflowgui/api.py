@@ -7,16 +7,19 @@ the R pre-flight check, the process, the console log and the registry updates.
 
 Step context added by the core to the JSON read by the Rmd:
   step_id, label, comment, workspace_dir, step_dir, data_dir, reports_dir, helpers_dir,
-  input_step_ids, input_steps, api_version, plugin_id, plugin_version.
+  input_step_ids, input_steps, api_version, plugin_id, plugin_version, workspace_options (app 0.17.0: a copy of
+  the options of the workspace in the step folder, read with read_workspace_options(cfg) of helpers.R).
 Those folders and the parameters declared in [[inputs]] are written with '/' as separator, on every system.
 The Rmd writes FCS/RDS to continue the analysis in data_dir and end products (XLSX, text) in
 reports_dir, creating them when needed. Plugins no longer choose an output folder.
 self.drafts (None without a workspace) keeps copies of a file that the user edits by hand before a step
 uses it, in the hidden folder of the workspace and not in a step: see services/drafts.py. A file of a draft
 passed as an input parameter is recorded like any input inside the workspace, so Re-run finds it again.
-self.preference(name) gives a preference of the user (? > Preferences, services/preferences.py). To pass it to
-the script, add it in collect_parameters(): the step then records what was used. preferences_changed() is
-called when the user saves the preferences while the tool is open.
+self.workspace_option(name) gives an option of the workspace (Workspace > Workspace options: colour scales, contour
+lines, order of the markers; services/wsoptions.py), to show it in the form; the script reads the copy given to
+its run. workspace_options_changed() is called when the user saves them while the tool is open.
+self.preference(name) gives a preference of the user (? > Preferences, services/preferences.py; none is defined
+now), and preferences_changed() is called when they are saved.
 `[requires] secrets = ["ANTHROPIC_API_KEY"]` in plugin.toml gives the key of ? > Preferences > AI (or of the
 environment) to the R process of the plugin, as an environment variable: read it with Sys.getenv().
 Never put it in the parameters, and never print it.
@@ -44,7 +47,7 @@ from .services import stepid
 from .services.apikeys import SECRETS, find_key
 from .services.drafts import Draft, DraftError, Drafts
 from .input_ui import InputPicker
-from .services import lineage
+from .services import lineage, wsoptions
 from .services.preferences import preference
 from .services.rinfo import find_rscript
 from .services.runmanager import RunError, RunManager
@@ -151,6 +154,16 @@ class ToolPlugin(QWidget):
     def preferences_changed(self) -> None:
         """Called when the preferences are saved while the tool is open: refresh what shows them.
         Does nothing by default."""
+
+    def workspace_option(self, name: str):
+        """The current value of an option of the workspace, such as 'mfi_color_scale' (see
+        services/wsoptions.py); its default when no workspace is open. A run gets them all in a copy:
+        cfg$workspace_options, read with read_workspace_options(cfg) in the script."""
+        return wsoptions.option(self.ctx.workspace if self.ctx else None, name)
+
+    def workspace_options_changed(self) -> None:
+        """Called when the options of the workspace are saved while the tool is open: refresh what shows
+        them. Does nothing by default."""
 
     def input_picker(self, param: str, filter_: str = "All files (*)", start_dir=None) -> InputPicker:
         """File field for an input declared in plugin.toml ([[inputs]]): shows where the file comes from,

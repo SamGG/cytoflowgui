@@ -25,6 +25,7 @@ from .steps_panel import StepsPanel
 from .theme import DEFAULT_THEME, apply_theme, style_menu_bar, style_status_bar
 from .update_dialog import UpdateDialog, start_check
 from .widgets import PreferencesDialog
+from .workspace_options_ui import WorkspaceOptionsDialog
 from .workspace_ui import browse_flow, choose_workspace, new_workspace_flow, open_path, reopen_last
 
 
@@ -85,6 +86,7 @@ class MainWindow(QMainWindow):
         self.close_act = ws_menu.addAction("Close workspace", self.close_workspace)
         self.show_act = ws_menu.addAction("Show in file manager", self.show_workspace_folder)
         ws_menu.addSeparator()
+        self.options_act = ws_menu.addAction("Workspace options…", self.open_workspace_options)
         ws_menu.addSeparator()
         self.panel_act = self.steps_panel.toggleViewAction()
         self.panel_act.setText("Steps panel")
@@ -119,6 +121,14 @@ class MainWindow(QMainWindow):
             tool = self.centralWidget()
             if hasattr(tool, "preferences_changed"):
                 tool.preferences_changed()
+
+    def open_workspace_options(self):
+        if not self.workspace:
+            return
+        if WorkspaceOptionsDialog(self.workspace, self).exec():
+            tool = self.centralWidget()
+            if hasattr(tool, "workspace_options_changed"):
+                tool.workspace_options_changed()
 
     # ---- startup sequence
     def _startup(self):
@@ -290,6 +300,7 @@ class MainWindow(QMainWindow):
             menu.setEnabled(ws is not None)
         self.panel_act.setEnabled(ws is not None)
         self.repair_act.setEnabled(ws is not None)
+        self.options_act.setEnabled(ws is not None)
         self.steps_panel.setVisible(ws is not None and str(settings().value("ui/steps_panel", "1")) != "0")
         self.close_act.setEnabled(ws is not None)
         self.show_act.setEnabled(ws is not None)

@@ -1,4 +1,4 @@
-"""The 'Export cells to FCS' plugin of the plugins repository: its form and its script must agree.
+"""The 'Sample cells and export FCS' plugin of the plugins repository: its form and its script must agree.
 No R is needed."""
 import importlib.util
 import re
@@ -20,18 +20,37 @@ def _load():
     return mod
 
 
-@pytest.fixture
-def tool(tmp_path):
+def _new_tool():
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     from cytoflowgui.api import ToolContext
     from cytoflowgui.manifest import read_manifest
     QApplication.instance() or QApplication([])
-    t = _load().FlowBunchExportFcsTool(read_manifest(PLUGIN), ToolContext(lambda: None, None))
+    return _load().FlowBunchExportFcsTool(read_manifest(PLUGIN), ToolContext(lambda: None, None))
+
+
+@pytest.fixture
+def new_form():
+    return _new_tool()
+
+
+@pytest.fixture
+def tool(tmp_path):
+    """A form that writes one FCS file with all the cells (most tests are about the FCS files)."""
+    t = _new_tool()
     (tmp_path / "one-flowBunch.rds").write_bytes(b"")
     t.flowbunch_dir.edit.setText(str(tmp_path))
     t.counts_col.setText("sampling_counts_run1")
+    t.by.setCurrentIndex(t.by.findData("all"))
     return t
+
+
+def test_a_new_form_samples_only(new_form):
+    assert new_form.by.currentIndex() == 0 and new_form.by.currentData() == "none"
+    assert not new_form.fcs_section.isEnabled()
+    assert new_form.collect_parameters()["by"] == "none"
+    new_form.by.setCurrentIndex(new_form.by.findData("all"))
+    assert new_form.fcs_section.isEnabled()
 
 
 def test_manifest_is_valid():
@@ -52,10 +71,38 @@ def test_columns_are_parsed_from_the_text():
     assert parse("my column") == ["my column"]
 
 
-def test_the_advanced_section_is_folded_until_opened(tool):
-    assert tool.advanced.body.isHidden()
-    tool.advanced.toggle.setChecked(True)
-    assert not tool.advanced.body.isHidden()
+def test_the_form_layout_and_the_fcs_section(tool):
+    f = tool.form
+    rows = [f.getWidgetPosition(w)[0] for w in (tool.flowbunch_dir, tool.counts_col, tool.seed,
+                                                 tool.transform, tool.by, tool.fcs_section)]
+    assert rows == sorted(rows) and min(rows) >= 0                   # top to bottom, in this order
+    assert tool.by.itemData(0) == "none" and tool.by.itemText(0) == "Sample only, no FCS file"
+    assert tool.fcs_section.title() == "FCS additional channels" and not tool.fcs_section.isCheckable()
+    for w in (tool.cond_col, tool.batch_col, tool.exclude_empty, tool.annotate):
+        assert tool.fcs_section.isAncestorOf(w)
+    for w in (tool.seed, tool.transform, tool.by):
+        assert not tool.fcs_section.isAncestorOf(w)
+
+
+def test_sample_only_disables_the_fcs_section_and_keeps_its_values(tool):
+    tool.batch_col.setText("")
+    tool.annotate.setText("batch, file_no")                     # refused with FCS files, unused without
+    tool.by.setCurrentIndex(tool.by.findData("none"))
+    assert not tool.fcs_section.isEnabled()
+    assert tool.by.isEnabled() and tool.seed.isEnabled() and tool.transform.isEnabled()
+    assert tool.validate() is None
+    p = tool.collect_parameters()
+    assert p["by"] == "none" and p["batch_col"] is None and p["annotate"] == ["batch", "file_no"]
+    tool.by.setCurrentIndex(tool.by.findData("batch"))
+    assert tool.fcs_section.isEnabled()
+    assert "needs the batch column" in tool.validate()
+    assert tool.apply_parameters(p) == []
+    assert tool.by.currentData() == "none" and tool.collect_parameters() == p
+    assert not tool.fcs_section.isEnabled()
+    tool.apply_parameters({"by": "all"})
+    assert tool.fcs_section.isEnabled()
+    tool.apply_parameters({})                                   # no grouping saved: as a new form
+    assert tool.by.currentData() == "none" and not tool.fcs_section.isEnabled()
 
 
 def test_form_checks_the_answers(tool, tmp_path):
@@ -91,7 +138,7 @@ def test_default_parameters(tool):
     assert p["annotate"] == ["condition", "batch"] and p["seed"] is None and p["transform"] is False
 
 
-def test_parameters_round_trip_and_open_the_advanced_section(tool):
+def test_parameters_round_trip(tool):
     tool.by.setCurrentIndex(tool.by.findData("file"))
     tool.cond_col.setText("")                                               # a level turned off
     tool.annotate.setText("batch, site")
@@ -101,11 +148,9 @@ def test_parameters_round_trip_and_open_the_advanced_section(tool):
     assert p["by"] == "file" and p["cond_col"] is None and p["annotate"] == ["batch", "site"]
     assert p["seed"] == 7 and p["transform"] is True
 
-    tool.advanced.set_open(False)
     tool.cond_col.setText("condition")
     assert tool.apply_parameters(p) == []
     assert tool.collect_parameters() == p
-    assert not tool.advanced.body.isHidden()                                # the saved options are visible
     assert tool.apply_parameters({"flowbunch_dir": "/nope"})[0].startswith("flowBunch folder not found")
     tool.apply_parameters({"cond_col": None})
     assert tool.cond_col.text() == "" and tool.batch_col.text() == "batch"
@@ -231,7 +276,7 @@ def test_a_rerun_keeps_the_saved_list_even_empty(tool, tmp_path):
     assert tool.apply_parameters({**base, "annotate": []}) == []
     assert tool.annotate.text() == "" and tool.collect_parameters()["annotate"] == []
     assert tool.apply_parameters({**base, "annotate": ["note"]}) == []
-    assert tool.collect_parameters()["annotate"] == ["note"] and tool.advanced.toggle.isChecked()
+    assert tool.collect_parameters()["annotate"] == ["note"]
     assert tool.apply_parameters({**base, "annotate": None}) == []           # an older step: filled
     assert tool.collect_parameters()["annotate"] == ["group", "run"]
 
@@ -284,7 +329,7 @@ def test_the_exclusion_of_empty_values_is_offered_for_the_groupings_that_use_a_c
         assert tool.exclude_empty.isEnabled() is used
         assert tool.collect_parameters()["exclude_empty"] is used
     assert tool.apply_parameters({"by": "batch", "exclude_empty": True}) is not None
-    assert tool.collect_parameters()["exclude_empty"] and tool.advanced.toggle.isChecked()
+    assert tool.collect_parameters()["exclude_empty"]
     tool.apply_parameters({"by": "batch"})                              # an older step: unchecked
     assert tool.collect_parameters()["exclude_empty"] is False
 

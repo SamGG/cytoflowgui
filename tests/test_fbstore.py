@@ -165,6 +165,15 @@ def test_names_format_and_version(tmp_path):
         fbstore.read_meta(tmp_path, "other")
 
 
+def test_the_markers_come_from_the_json(tmp_path):
+    doc = write_fixture(tmp_path)
+    doc["slots"]["panel"] = {"type": "data.frame", "class": "data.frame", "nrow": 2, "columns": [
+        {"name": "fcs_colname", **_vec("character", ["FSC-A", "Nd142Di"])},
+        {"name": "antigen", **_vec("character", [None, "CD19"])}]}
+    (tmp_path / "demo-meta.json").write_text(json.dumps(doc), encoding="utf-8")
+    assert metatable.flowbunch_markers(tmp_path) == [("FSC-A", "FSC-A"), ("CD19", "Nd142Di")]
+
+
 def test_flowbunch_names_finds_the_json(tmp_path):
     (tmp_path / "new-meta.json").write_text("{}", encoding="utf-8")
     (tmp_path / "old-flowBunch.rds").write_bytes(b"")
@@ -182,11 +191,11 @@ fb@panel <- data.frame(fcs_colname = c("FSC-A", "CD3"), antigen = c("FSC-A", "CD
                        transf_method = c(NA, "asinh"), transf_params = c(NA, 5))
 fb@label <- data.frame(pheno_col = "condition", fcs_colname = "condition_no", level = 1:2,
                        label = c("ctrl", "stim"))
-fb@procs <- list(analysis = data.frame(fcs_colname = c("U1", "U2", "cl"), name = c("UMAP", "UMAP", "FlowSOM"),
-                                       type = c("dr", "dr", "cluster"), axis = c(1L, 2L, NA)))
 fb@exprs <- data.frame(`FSC-A` = c(1.5, 2.5, 3.5), CD3 = c(NA, 0.25, 1e6), file_no = c(1L, 1L, 2L),
-                       cell_no = c(7L, 9L, 16777216L), U1 = c(0.5, -1, 2), U2 = c(1, 2, 3), cl = c(0L, 3L, 1L),
+                       cell_no = c(7L, 9L, 16777216L),
                        condition_no = c(1L, 1L, 2L), check.names = FALSE)
+fb <- fb_add_reduction(fb, cbind(c(0.5, -1, 2), c(1, 2, 3)), "UMAP", channels = c("U1", "U2"), step_id = "AAAABCD")
+fb <- fb_add_clustering(fb, c(0L, 3L, 1L), "FlowSOM", channel = "cl", method = "FlowSOM")
 fb@storage$basen <- "demo"
 fb@storage$dirn <- args[2]
 fb <- fb_tr_update_from_panel(fb)
@@ -212,9 +221,14 @@ def test_reads_what_cytoelements_writes(tmp_path):
     assert pheno["condition"] == ["ctrl", "stim"]
     assert pheno["when"] == [dt.date(2026, 1, 2), None]
     assert meta.slot("panel")["transf_params"][1] == 5.0
-    assert meta.slot("procs")["analysis"]["name"] == ["UMAP", "UMAP", "FlowSOM"]
+    assert meta.slot("analysis")["name"] == ["UMAP", "UMAP", "FlowSOM"]
+    info = meta.slot("analysis_info")                  # one row per analysis
+    assert info["name"] == ["UMAP", "FlowSOM"]
+    assert info["step_id"] == ["AAAABCD", None] and info["method"] == [None, "FlowSOM"]
+    assert metatable.read_analysis_info(out / "demo-meta.xlsx")["UMAP"]["step_id"] == "AAAABCD"
+    assert metatable.flowbunch_markers(out) == [("FSC-A", "FSC-A"), ("CD3", "CD3")]
     cells = fbstore.read_cells(meta)
-    assert list(cells) == ["FSC-A", "CD3", "file_no", "cell_no", "U1", "U2", "cl", "condition_no"]
+    assert list(cells) == ["FSC-A", "CD3", "file_no", "cell_no", "condition_no", "U1", "U2", "cl"]
     assert [d["column"] for d in meta.cells["derived"]] == ["condition_no"]           # not stored, rebuilt
     assert cells["condition_no"].dtype == np.int32 and cells["condition_no"].tolist() == [1, 1, 2]
     assert cells["cell_no"].tolist() == [7, 9, 16777216]

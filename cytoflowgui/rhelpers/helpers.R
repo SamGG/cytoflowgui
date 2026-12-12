@@ -99,6 +99,44 @@ list_fcs_files <- function(dir) {
   files
 }
 
+# ---- options of the workspace ----------------------------------------
+
+# The options of the workspace (Workspace > Workspace options) used by this
+# run: the copy written by cytoflowgui in the step folder, path in
+# cfg$workspace_options. A list with every option, its default when the file,
+# or the option, is missing (an older app):
+#   mfi_color_scale, mfi_color_scaling, freq_color_scale, freq_color_scaling,
+#   density_color_scale, marker_color_scale (names of grDevices::hcl.colors
+#   palettes, or scalings "1-99%", "c_values", "0-max"), density_contours
+#   (TRUE/FALSE), markers_order (character, may be empty).
+read_workspace_options <- function(cfg) {
+  out <- list(
+    mfi_color_scale = "Viridis", mfi_color_scaling = "1-99%",
+    freq_color_scale = "Viridis", freq_color_scaling = "1-99%",
+    density_color_scale = "Viridis", marker_color_scale = "Viridis",
+    density_contours = FALSE, markers_order = character(0)
+  )
+  file <- cfg$workspace_options
+  if (!is_text(file) || !file.exists(file)) {
+    return(out)
+  }
+  saved <- tryCatch(
+    jsonlite::read_json(file, simplifyVector = TRUE),
+    error = function(e) list()
+  )
+  for (name in names(out)) {
+    value <- saved[[name]]
+    if (name == "markers_order") {
+      if (length(value)) out[[name]] <- as_chr(value)
+    } else if (is.logical(out[[name]])) {
+      if (is_flag(value)) out[[name]] <- value
+    } else if (is_text(value)) {
+      out[[name]] <- value
+    }
+  }
+  out
+}
+
 # ---- report --------------------------------------------------------
 
 # Call it once the results are saved: from the next chunk on, an error in a

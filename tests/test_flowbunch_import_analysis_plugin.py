@@ -160,18 +160,22 @@ def test_one_dimension_reduction_and_one_clustering_are_displayed(tool, tmp_path
     assert tool.show_cluster.currentText() == "FlowSOM"
 
 
-def test_the_heatmap_preferences_are_passed_to_the_script(tool, tmp_path):
-    from cytoflowgui.services.preferences import set_preference
+def test_the_heatmap_colours_come_from_the_workspace_options(tool, tmp_path):
+    from cytoflowgui.api import ToolContext
+    from cytoflowgui.services import wsoptions
+    from cytoflowgui.services.workspace import Workspace
     _fill(tool, *_files(tmp_path))
     p = tool.collect_parameters()
-    assert (p["mfi_color_scale"], p["mfi_color_scaling"]) == ("Viridis", "1-99%")
-    set_preference("mfi_color_scale", "RdBu")
-    set_preference("mfi_color_scaling", "c_values")
-    tool.preferences_changed()
-    assert "RdBu, c_values" in tool.heatmap_note.text()
-    assert tool.apply_parameters(p) == []                      # Re-run keeps the current preferences
-    again = tool.collect_parameters()
-    assert (again["mfi_color_scale"], again["mfi_color_scaling"]) == ("RdBu", "c_values")
+    assert "mfi_color_scale" not in p and "mfi_color_scaling" not in p   # given to the run by the core
+    assert "Viridis, 1-99%" in tool.heatmap_note.text()
+    ws = Workspace.create(tmp_path / "ws")
+    tool.ctx = ToolContext(lambda: ws, None)
+    wsoptions.save(ws, {"mfi_color_scale": "RdBu", "mfi_color_scaling": "c_values"})
+    tool.workspace_options_changed()
+    assert "RdBu, c_values" in tool.heatmap_note.text() and "Workspace options" in tool.heatmap_note.text()
+    ws.close()
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert "read_workspace_options(cfg)" in rmd
 
 
 def test_every_parameter_of_the_form_is_used_by_the_script(tool, tmp_path):
@@ -273,7 +277,9 @@ check("condition_no" %in% colnames(back@exprs), "pheno codes read back")
 check(file.exists(file.path(out$step, "data", "demo-cells", "key.npy")), "the cells in blocks")
 check(!anyDuplicated(colnames(back@exprs)), "no column twice")
 check(all(abs(back@exprs$UMAP_1 - back@exprs$CD3 / 1000) < 1e-5), "each cell has its coordinates")
-check(identical(back@procs$analysis$type, rep(c("dr", "cluster"), c(4, 2))), "the description of the analysis")
+check(identical(fb_analysis(back)$type, rep(c("dr", "cluster"), c(4, 2))), "the description of the analysis")
+check(identical(fb_analysis_info(back)$step_id, rep("AAAAAAA", 4)), "each analysis names its step")
+check(all(fb_analysis_info(back)$source == "import"), "the source of the analysis")
 check(all(c("Low cells", "High cells") %in% back@label$label), "the labels")
 check(all(file.exists(back@pheno$file_name)), "the original files are found")
 counts <- read.csv(file.path(out$step, "reports", "matched_cells.csv"))
@@ -314,8 +320,12 @@ efb <- suppressMessages(fb_open(project_dir = export_dir, from = "rdata", check_
 efb <- fb_tr_set_table(efb, data.frame(channel = c("CD3", "CD4"), method = "asinh", params = 150,
                                        c_min = c(1, NA), c_max = c(4, 5)))
 invisible(suppressMessages(fb_write(efb)))
+# the colours, from the copy of the options of the workspace given to the run
+opts_file <- file.path(root, "workspace_options.json")
+jsonlite::write_json(list(schema = 1, mfi_color_scale = "Blues 3", mfi_color_scaling = "c_values"), opts_file,
+                     auto_unbox = TRUE)
 colours <- run("flowbunch_import_analysis", "colours",
-               c(params(analyze(600)), list(mfi_color_scale = "Blues 3", mfi_color_scaling = "c_values")))
+               c(params(analyze(600)), list(workspace_options = opts_file)))
 check(is.null(colours$error), paste("c_values:", colours$error))
 lim <- read.csv(file.path(colours$step, "reports", "mfi_color_limits.csv"))
 check(identical(lim$from, c("c_min", "quantile")) && identical(lim$to, c("c_max", "c_max")), "where the limits are from")
