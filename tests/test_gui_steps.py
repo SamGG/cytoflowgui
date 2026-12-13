@@ -88,6 +88,22 @@ def test_only_lineage_inputs_get_the_step_button(env):
         t.input_picker("not_declared")
 
 
+def test_flowbunch_input_has_no_browse_button(env):
+    """A flowBunch comes from a step: From step… only, listing the folders that hold a flowBunch."""
+    ws, rm, _, tmp = env
+    from cytoflowgui.manifest import InputSpec
+    fb = make_step(rm.registry, "fb", {"fb1-meta.json": "{}"})
+    make_step(rm.registry, "fcs", {"one.fcs": "1"})
+    t = tool(env)
+    p = input_ui.InputPicker(t.ctx, InputSpec("flowbunch_dir", "flowbunch", True, "flowBunch", True), parent=t)
+    assert p.browse_btn.isHidden() and not t.fcs.browse_btn.isHidden()
+    assert [b.text() for b in p.findChildren(input_ui.QPushButton) if not b.isHidden()] == ["From step…"]
+    dlg = input_ui.StepOutputDialog(rm.registry, "flowbunch", folder=True)
+    assert [s.id for s in dlg.steps] == [fb.id] and dlg.file_list.item(0).text() == "data"
+    empty = input_ui.StepOutputDialog(None, "flowbunch", folder=True)
+    assert empty.note.text() == "No successful step holds a flowBunch yet."
+
+
 def test_from_step_dialog_and_start_folder(env, monkeypatch):
     ws, rm, _, tmp = env
     a = make_step(rm.registry, "a", {"one.fcs": "1"})

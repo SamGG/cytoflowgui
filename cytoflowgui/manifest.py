@@ -12,16 +12,18 @@ from . import API_VERSION, __version__
 from .services.apikeys import SECRETS
 from .services.rreq import make_spec, parse_requirement, version_key
 
-INPUT_KINDS = ("fcs", "rds", "table", "any")
+INPUT_KINDS = ("fcs", "rds", "table", "flowbunch", "any")
 REQUIRED = ("id", "name", "category", "tooltip", "version", "api_version", "entry", "rmd")
 
 
 @dataclass
 class InputSpec:
     """An input file of a tool, declared in plugin.toml ([[inputs]]).
-    kind: fcs | rds | table | any (for a folder: the kind of files it holds). folder: the parameter is a
-    folder, not a file. lineage: the file is normally produced by another step, so the
-    tool offers 'From step…' and warns when that step failed or is still running."""
+    kind: fcs | rds | table | flowbunch | any (for a folder: the kind of files it holds). folder: the
+    parameter is a folder, not a file. lineage: the file is normally produced by another step, so the
+    tool offers 'From step…' and warns when that step failed or is still running.
+    flowbunch: the folder of a flowBunch made by a step (always a folder); its field has no Browse button
+    and 'From step…' lists only the folders holding a flowBunch."""
     param: str
     kind: str = "any"
     lineage: bool = False
@@ -141,6 +143,8 @@ def read_manifest(folder: Path) -> Manifest:
         if spec.kind not in INPUT_KINDS:
             m.error = f"Input '{spec.param}': kind must be one of {', '.join(INPUT_KINDS)}"
             return m
+        if spec.kind == "flowbunch":                     # a flowBunch is a folder
+            spec.folder = True
         m.inputs.append(spec)
 
     if m.api_version != API_VERSION:

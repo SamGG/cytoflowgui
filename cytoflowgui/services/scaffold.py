@@ -44,6 +44,8 @@ INPUT_KINDS: dict[str, dict | None] = {
                 filter="RDS files (*.rds);;All files (*)", what="RDS file"),
     "table": dict(param="table_file", kind="table", folder="false", label="Table file",
                   filter="Tables (*.csv *.tsv *.txt *.xlsx);;All files (*)", what="table file"),
+    "flowbunch": dict(param="flowbunch_dir", kind="flowbunch", folder="true", label="flowBunch folder",
+                      filter="All files (*)", what="flowBunch folder"),
 }
 
 

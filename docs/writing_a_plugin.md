@@ -33,8 +33,11 @@ API of the application (the template fills it in). Optional: `help`, `order`, `[
   when a plugin's minimum is not met. Ask for the minimum your script needs, and release the tag before
   the plugin: `make_index.py` refuses a minimum that the published tag does not reach.
 - Each file or folder the user picks is declared in `[[inputs]]` (`param`, `kind` = fcs | rds | table |
-  any, `folder`, `lineage`, `label`). With `lineage = true` the field offers **From step…** and the
+  flowbunch | any, `folder`, `lineage`, `label`). With `lineage = true` the field offers **From step…** and the
   application records which step produced the file.
+- `kind = "flowbunch"` (app 0.16.0) is the folder of a flowBunch made by a step (always a folder; use it with
+  `lineage = true`): the field has no **Browse…** button, and **From step…** lists only the folders that hold a
+  flowBunch. A flowBunch from outside the workspace can still be dropped on the field (it is shown as external).
 - `user = true` marks a plugin created in the application: updates never replace it.
 
 ### gui.py

@@ -77,7 +77,7 @@ def test_manifest_is_valid():
     from cytoflowgui.manifest import read_manifest
     m = read_manifest(PLUGIN)
     assert m.error is None and not m.user
-    assert [(i.param, i.folder, i.lineage, i.kind) for i in m.inputs] == [("flowbunch_dir", True, True, "any")]
+    assert [(i.param, i.folder, i.lineage, i.kind) for i in m.inputs] == [("flowbunch_dir", True, True, "flowbunch")]
     assert {"cytoElements", "knitr", "jsonlite", "DT", "writexl"} <= set(m.requires_r)
     assert m.r_min["cytoElements"] == "0.2.0" and m.min_app == "0.16.0"
     assert m.order == 250

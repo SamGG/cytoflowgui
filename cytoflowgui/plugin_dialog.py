@@ -20,6 +20,7 @@ INPUT_LABELS = {
     "fcs_dir": "A folder of FCS files",
     "rds": "An RDS file",
     "table": "A table (CSV, TSV, XLSX)",
+    "flowbunch": "A flowBunch (made by a step)",
 }
 DEFAULT_CATEGORY = "Custom"
 

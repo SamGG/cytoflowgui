@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,8 @@ from .steps import DATA_DIR, OK, REPORTS_DIR, RUNNING, Step, StepRegistry
 
 KIND_EXTENSIONS = {"fcs": (".fcs",), "rds": (".rds",),
                    "table": (".xlsx", ".xlsm", ".csv", ".tsv", ".txt"), "any": ()}
+# kind "flowbunch": a folder holding the snapshot of a flowBunch (as metatable.flowbunch_names finds it)
+FLOWBUNCH_FILE = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 
 
 @dataclass
@@ -87,6 +90,8 @@ def describe(ref: InputRef, registry: StepRegistry | None) -> tuple[str, str]:
 
 
 def matches_kind(name: str, kind: str) -> bool:
+    if kind == "flowbunch":
+        return bool(FLOWBUNCH_FILE.match(name)) and not name.startswith(("~$", "."))
     exts = KIND_EXTENSIONS.get(kind, ())
     return not exts or name.lower().endswith(exts)
 

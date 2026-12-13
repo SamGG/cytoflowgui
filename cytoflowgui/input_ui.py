@@ -32,7 +32,9 @@ class StepOutputDialog(QDialog):
             li = QListWidgetItem(f"{s.id}  {s.label}\n{s.plugin} — {local_time(s.started_at)}")
             li.setData(Qt.ItemDataRole.UserRole, s.id)
             self.step_list.addItem(li)
-        self.note = QLabel("" if list_steps else "No successful step has matching files yet.")
+        self.note = QLabel("" if list_steps else
+                           "No successful step holds a flowBunch yet." if kind == "flowbunch" else
+                           "No successful step has matching files yet.")
         self.use_btn, cancel = QPushButton("Use this folder" if folder else "Use this file"), QPushButton("Cancel")
         self.use_btn.setDefault(True)
         self.use_btn.clicked.connect(self._accept_file)
@@ -90,6 +92,8 @@ class InputPicker(FilePicker):
         self.ctx, self.spec = ctx, spec
         self.setAcceptDrops(True)
         self.edit.setAcceptDrops(False)               # so that drops reach this widget
+        if spec.kind == "flowbunch":                  # a flowBunch comes from a step: no Browse
+            self.browse_btn.hide()
         if spec.lineage:
             btn = QPushButton("From step…")
             btn.setToolTip("Use a file produced by a previous step of the workspace")

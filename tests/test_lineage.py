@@ -40,6 +40,23 @@ def test_manifest_inputs(tmp_path):
     assert read_manifest(make_plugin(tmp_path, "d")).inputs == []
 
 
+def test_flowbunch_kind_is_a_folder(tmp_path):
+    m = read_manifest(make_plugin(tmp_path, inputs='[[inputs]]\nparam = "flowbunch_dir"\nkind = "flowbunch"\n'
+                                                   'lineage = true\n'))
+    assert m.error is None and [(i.kind, i.folder, i.lineage) for i in m.inputs] == [("flowbunch", True, True)]
+
+
+def test_flowbunch_folders_of_a_step(reg):
+    """Only the folders holding a flowBunch snapshot count; Excel lock files and the xlsx alone do not."""
+    a = make_step(reg, "fb", {"fb1-meta.json": "{}", "fb1-meta.xlsx": "x", "plots/a.png": "p",
+                              "old/x-flowBunch.rds": "r", "older/y-fcsBunch.RData": "r",
+                              "lock/~$z-meta.json": "l", "xlsx_only/w-meta.xlsx": "x"})
+    make_step(reg, "fcs", {"one.fcs": "1"})
+    assert lineage.list_output_folders(reg, a, "flowbunch") == ["data", "data/old", "data/older"]
+    assert [s.id for s in lineage.steps_with_outputs(reg, "flowbunch", folder=True)] == [a.id]
+    assert lineage.matches_kind("a-b-meta.json", "flowbunch") and not lineage.matches_kind("meta.json", "flowbunch")
+
+
 # ---------------------------------------------------------------- resolving
 def test_external_file_gets_a_fingerprint(reg, tmp_path):
     f = tmp_path / "outside" / "a.fcs"

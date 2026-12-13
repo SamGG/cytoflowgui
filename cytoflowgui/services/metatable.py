@@ -27,7 +27,7 @@ import openpyxl
 SHEETS = ("pheno", "panel")
 XLSX_EXT = {".xlsx", ".xlsm"}
 # the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")   # also lineage.FLOWBUNCH_FILE
 
 
 class MetaError(Exception):
