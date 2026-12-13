@@ -107,7 +107,8 @@ list_fcs_files <- function(dir) {
 # or the option, is missing (an older app):
 #   mfi_color_scale, mfi_color_scaling, freq_color_scale, freq_color_scaling,
 #   density_color_scale, marker_color_scale (names of grDevices::hcl.colors
-#   palettes, or scalings "1-99%", "c_values", "0-max"), density_contours
+#   palettes, or scalings "1-99%", "c_values", "min-max" (MFI of clusters),
+#   "0-max" (frequencies)), density_contours
 #   (TRUE/FALSE), markers_order (character, may be empty).
 read_workspace_options <- function(cfg) {
   out <- list(

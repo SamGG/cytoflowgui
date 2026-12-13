@@ -39,9 +39,11 @@ def test_defaults_and_invalid_values(ws):
     assert opts["density_contours"] is False and opts["markers_order"] == []
     wsoptions.options_file(ws).write_text(json.dumps({
         "mfi_color_scale": "rainbow", "freq_color_scaling": "c_values", "density_contours": "yes",
-        "markers_order": ["CD3", " ", "cd3", "CD4"], "marker_color_scale": "RdBu"}), encoding="utf-8")
+        "markers_order": ["CD3", " ", "cd3", "CD4"], "marker_color_scale": "RdBu",
+        "mfi_color_scaling": "min-max"}), encoding="utf-8")
     opts = wsoptions.load(ws)
     assert opts["mfi_color_scale"] == "Viridis"                 # unknown palette
+    assert opts["mfi_color_scaling"] == "min-max"
     assert opts["freq_color_scaling"] == "1-99%"                 # c_values is for the MFI only
     assert opts["density_contours"] is False and opts["marker_color_scale"] == "RdBu"
     assert opts["markers_order"] == ["CD3", "cd3", "CD4"]       # empty names dropped

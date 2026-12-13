@@ -40,10 +40,13 @@ CHOICES: dict[str, Choice] = {
     "mfi_color_scale": Choice(
         "Color scale", PALETTES, "Palette of the heatmaps of median intensities (MFI)."),
     "mfi_color_scaling": Choice(
-        "Color scaling", {"1-99%": "1-99%", "c_values": "c_values"},
+        "Color scaling", {"1-99%": "1-99%", "c_values": "c_values", "min-max": "min-max"},
         "What gets the first and the last color, for each marker:\n"
         "1-99%: the 1 % and 99 % quantiles of the cells;\n"
-        "c_values: c_min and c_max of the channel in the panel, in transformed units."),
+        "c_values: c_min and c_max of the channel in the panel, in transformed units\n"
+        "(1-99% for a channel without them);\n"
+        "min-max: the lowest and the highest median of the clusters (heatmaps of clusters only;\n"
+        "elsewhere 1-99%)."),
     "freq_color_scale": Choice(
         "Color scale", PALETTES, "Palette of the heatmaps of frequencies."),
     "freq_color_scaling": Choice(

@@ -169,7 +169,7 @@ def _probe_r() -> tuple[bool, str]:
     folder (the user library of R is in it)."""
     if not RSCRIPT:
         return False, ""
-    r = subprocess.run([RSCRIPT, "-e", "cat(all(c('fb_refine_export','fb_add_clustering') %in% "
+    r = subprocess.run([RSCRIPT, "-e", "cat(all(c('fb_refine_export','fb_add_clustering','fb_cluster_tree') %in% "
                                        "getNamespaceExports('cytoElements')), '\\n', "
                                        "paste(.libPaths(), collapse = .Platform$path.sep), sep = '')"],
                        capture_output=True, text=True, timeout=120)
@@ -227,6 +227,10 @@ stopifnot(identical(sort(unique(codes)), c(1L, 3L)), sum(codes == 1L) == 400L)
 lab <- out@label[out@label$fcs_colname == tail(a$fcs_colname, 1), ]
 stopifnot(identical(lab$label, c("T", "NK")))
 stopifnot(identical(out@exprs$FlowSOM, rep(1:3, length.out = 600)))   # the source clustering is kept
+stopifnot(identical(fb_cluster_colours(out, "FlowSOM merged")[["3"]], "#1a8cd9"))
+tree <- fb_cluster_tree(out, "FlowSOM merged")
+stopifnot(identical(tree$nodes$code, c(1L, 3L)), identical(tree$edges$length, 2.75),
+          identical(tree$nodes$colour, c("#f20c0c", "#1a8cd9")))
 cat("CHECK OK\\n")
 '''
 
@@ -272,9 +276,19 @@ def test_prepare_then_result_then_script(tmp_path):
     cr.io.write_autosave(auto, **s.autosave_args())
     outside = tmp_path / "refine_autosave"                       # never removed: not in the workspace drafts
     outside.mkdir()
+    s.markers_on = [0]                                           # CD3 in use, CD4 not
     args = s.result()
     args["settings"]["autosave"] = auto.as_posix()
     cr.write_result(step / "interactive_result.json", "applied", **args)
+    # the colours and the tree, as cluster_refine >= 0.3.0 adds them to the result
+    res = step / "interactive_result.json"
+    doc = json.loads(res.read_text(encoding="utf-8"))
+    doc["colours"] = {"0": "#969696", "1": "#f20c0c", "3": "#1a8cd9"}
+    doc["tree"] = {"markers": ["CD3", "CD4"], "scaling": "median / IQR_marker (q25-q75, floor 0.5)",
+                   "nodes": [{"code": 1, "n_cells": 400, "x": -1.0, "y": 0.0, "colour": "#f20c0c"},
+                             {"code": 3, "n_cells": 200, "x": 1.0, "y": 0.0, "colour": "#1a8cd9"}],
+                   "edges": [{"from": 1, "to": 3, "length": 2.75}]}
+    res.write_text(json.dumps(doc), encoding="utf-8")
 
     # stage 3: the script
     render = ("rmarkdown::render(commandArgs(TRUE)[1],params=list(params_file=commandArgs(TRUE)[2]),"
@@ -287,6 +301,19 @@ def test_prepare_then_result_then_script(tmp_path):
     assert not auto.exists() and outside.is_dir()                # the autosave of the edits is removed
     html = (step / "report.html").read_text(encoding="utf-8")
     assert "merged clusters 1, 2 into 1" in html and "FlowSOM merged" in html
+    assert "Cluster tree" in html and "minimum spanning tree of the clusters" in html
+    assert (step / "reports" / "cluster_tree_edges.csv").is_file()
+    sections = ["Cluster sizes", "Cluster tree", "Median intensity by cluster", "Markers in use", "Other markers",
+                "Clusters on the dimension reductions"]
+    places = [html.find(f">{t}</h") for t in sections]
+    assert all(p > 0 for p in places) and places == sorted(places), places
+    assert "fixed palette" not in html
+    [mfi_file] = (step / "reports").glob("mfi_*.csv")
+    mfi = mfi_file.read_text(encoding="utf-8").splitlines()
+    assert len(mfi) == 3 and mfi[0].split(",")[-2:] == ['"CD3"', '"CD4"']      # clusters 1 and 3
+    figures = sorted(p.name for p in (step / "reports" / "figures").iterdir())
+    assert len(figures) == 3 and figures[2] == "clusters_on_UMAP.png", figures
+    assert figures[0].endswith("_mfi.png") and figures[1].endswith("_mfi_other.png"), figures
     r = _r(CHECK, tmp_path, str(step))
     assert "CHECK OK" in r.stdout, r.stdout + r.stderr
 
@@ -306,3 +333,16 @@ def test_prepare_then_result_then_script(tmp_path):
     s2 = cr.model.session.Session(inp2)
     s2.set_clustering("FlowSOM merged")
     assert sorted(s2.present.tolist()) == [1, 3]
+
+    # an answer without colours nor tree (cluster_refine before 0.3.0): fixed palette, no tree
+    cfg2["reports_dir"] = (step2 / "reports").as_posix()
+    cfg2["interactive_result"] = (step2 / "interactive_result.json").as_posix()
+    cfg2["clustering_name"] = "again"
+    (step2 / "run_parameters.json").write_text(json.dumps(cfg2), encoding="utf-8")
+    cr.write_result(step2 / "interactive_result.json", "applied", **s2.result())
+    r = subprocess.run([RSCRIPT, "-e", render, str(PLUGIN / "script.Rmd"), str(step2 / "run_parameters.json"),
+                        str(step2)], capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+    assert r.returncode == 0, r.stdout + r.stderr
+    html = (step2 / "report.html").read_text(encoding="utf-8")
+    assert "fixed palette" in html and "gave no tree" in html and "Median intensity by cluster" in html
+    assert len(list((step2 / "reports").glob("mfi_*.csv"))) == 1
