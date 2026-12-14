@@ -40,3 +40,38 @@ def set_keep_script(value: bool) -> None:
     s = settings()
     s.setValue(KEEP_SCRIPT_KEY, bool(value))
     s.sync()
+
+
+# Order of the plugin category menus in the menu bar (between Workspace and "?"), ? > Plugins > Order of the menus
+CATEGORY_ORDER_KEY = "menus/category_order"
+DEFAULT_CATEGORY_ORDER = ("FlowBunch", "FCS")
+
+
+def category_order() -> list[str]:
+    """The category names in the order of the menu bar: the INI setting, else DEFAULT_CATEGORY_ORDER."""
+    value = settings().value(CATEGORY_ORDER_KEY)
+    if value is None:
+        return list(DEFAULT_CATEGORY_ORDER)
+    names = value if isinstance(value, list) else str(value).split(",")
+    return [n.strip() for n in names if n and n.strip()]
+
+
+def set_category_order(names: list[str] | None) -> None:
+    """Store the order of the category menus; None removes the setting (back to the default)."""
+    s = settings()
+    if names is None:
+        s.remove(CATEGORY_ORDER_KEY)
+    else:
+        s.setValue(CATEGORY_ORDER_KEY, [str(n) for n in names])
+    s.sync()
+
+
+def ordered_categories(categories, order=None) -> list[str]:
+    """The categories (each once) in the menu-bar order: those named in `order` first, in that order, then the
+    others by name; names are compared without case, and a name of `order` that is not a category is ignored."""
+    order = category_order() if order is None else order
+    rank = {}
+    for i, name in enumerate(order):
+        rank.setdefault(name.strip().lower(), i)
+    unique = list(dict.fromkeys(categories))
+    return sorted(unique, key=lambda c: (rank.get(c.lower(), len(rank)), c.lower()))

@@ -59,7 +59,8 @@ def test_plugins_submenu_in_the_help_menu(app):
     help_menu = w.menuBar().actions()[-1].menu()
     plugins = next(a for a in help_menu.actions() if a.text() == "Plugins").menu()
     assert [a.text() for a in plugins.actions() if not a.isSeparator()] == [
-        "Reload plugins", "Open plugins folder", "Create a plugin…", "Keep a knit-ready script in each step"]
+        "Reload plugins", "Open plugins folder", "Create a plugin…", "Order of the menus…",
+        "Keep a knit-ready script in each step"]
     assert [a.text() for a in help_menu.actions()] == [
         "Check for updates…", "Check setup…", "Preferences…", "Plugins", "About"]
 

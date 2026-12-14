@@ -8,15 +8,16 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton
 
-from . import __version__
+from . import __version__, tooltips
 from .api import ToolContext
 from .plugin_dialog import create_plugin_flow
 from .registry import discover, load_tool
 from .run_ui import RunLogDialog
 from .services.runmanager import RunManager
-from .services.settings import data_dir, keep_script, plugins_dir, set_keep_script, settings
+from .services.settings import (data_dir, keep_script, ordered_categories, plugins_dir, set_category_order,
+                                set_keep_script, settings)
 from .services.steps import Step
 from .services.updater import UpdateResult, schedule_app_update
 from .services.workspace import Workspace, clear_recent, recent_workspaces
@@ -24,7 +25,7 @@ from .setup_wizard import SetupDialog
 from .steps_panel import StepsPanel
 from .theme import DEFAULT_THEME, apply_theme, style_menu_bar, style_status_bar
 from .update_dialog import UpdateDialog, start_check
-from .widgets import PreferencesDialog
+from .widgets import CategoryOrderDialog, PreferencesDialog
 from .workspace_options_ui import WorkspaceOptionsDialog
 from .workspace_ui import browse_flow, choose_workspace, new_workspace_flow, open_path, reopen_last
 
@@ -431,7 +432,8 @@ class MainWindow(QMainWindow):
         for text, slot in (("Reload plugins", self.build_tools_menu),
                            ("Open plugins folder", lambda: QDesktopServices.openUrl(
                                QUrl.fromLocalFile(str(plugins_dir())))),
-                           ("Create a plugin…", self.create_plugin)):
+                           ("Create a plugin…", self.create_plugin),
+                           ("Order of the menus…", self.order_menus)):
             a = QAction(text, self)
             a.setMenuRole(QAction.MenuRole.NoRole)
             a.triggered.connect(slot)
@@ -474,23 +476,35 @@ class MainWindow(QMainWindow):
             menu.deleteLater()
         self.tool_menus = []
         enabled = self.workspace is not None
-        menus = {}
-        for m in discover(plugins_dir()):
-            menu = menus.get(m.category)
-            if menu is None:
-                menu = menus[m.category] = QMenu(m.category.replace("&", "&&"), self)
-                menu.setToolTipsVisible(True)
-                menu.setEnabled(enabled)
-                self.menuBar().insertMenu(self.help_menu.menuAction(), menu)
-                self.tool_menus.append(menu)
-            act = menu.addAction(m.name)
-            if m.error:
-                act.setEnabled(False)
-                act.setToolTip(f"Unavailable: {m.error}")
-            else:
-                act.setToolTip(m.tooltip)
-                act.setStatusTip(m.tooltip)
-                act.triggered.connect(lambda _=False, m=m: self.open_tool(m))
+        by_category: dict[str, list] = {}
+        for m in discover(plugins_dir()):                # tools of a category: by their order, then name
+            by_category.setdefault(m.category, []).append(m)
+        self.categories = ordered_categories(by_category)  # the menu bar: the order of ? > Plugins > Order…
+        for category in self.categories:
+            menu = QMenu(category.replace("&", "&&"), self)
+            menu.setToolTipsVisible(True)
+            menu.setEnabled(enabled)
+            self.menuBar().insertMenu(self.help_menu.menuAction(), menu)
+            self.tool_menus.append(menu)
+            for m in by_category[category]:
+                self._add_tool_action(menu, m)
+
+    def _add_tool_action(self, menu: QMenu, m) -> None:
+        act = menu.addAction(m.name)
+        if m.error:
+            act.setEnabled(False)
+            act.setToolTip(f"Unavailable: {m.error}")
+        else:
+            act.setToolTip(m.tooltip)
+            act.setStatusTip(m.tooltip)
+            act.triggered.connect(lambda _=False, m=m: self.open_tool(m))
+
+    def order_menus(self) -> None:
+        """? > Plugins > Order of the menus: drag the categories, then rebuild the menu bar."""
+        dlg = CategoryOrderDialog(self.categories, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            set_category_order(dlg.result_order())
+            self.build_tools_menu()
 
     def open_tool(self, m):
         if not self.workspace:
@@ -509,6 +523,7 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    tooltips.install(app)
     apply_theme(str(settings().value("ui/theme", DEFAULT_THEME)))
     w = MainWindow()
     w.show()

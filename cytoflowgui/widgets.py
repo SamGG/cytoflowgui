@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from .ai_prefs import ClaudeSection
 from .services.apikeys import KeyStoreError
 from .services.preferences import set_preference
-from .services.settings import plugins_dir, settings
+from .services.settings import DEFAULT_CATEGORY_ORDER, category_order, ordered_categories, plugins_dir, settings
 from .theme import DEFAULT_THEME, THEMES, apply_theme
 
 
@@ -151,6 +151,52 @@ class PreferencesDialog(QDialog):
         for name, combo in self.choices.items():
             set_preference(name, combo.currentData())
         self.accept()
+
+
+class CategoryOrderDialog(QDialog):
+    """? > Plugins > Order of the menus: drag the plugin categories into the order of the menu bar."""
+
+    def __init__(self, categories: Sequence[str], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Order of the menus")
+        self.stored = category_order()
+        self.reset = False                     # Reset pressed and nothing moved since: the default again
+        lay = QVBoxLayout(self)
+        info = QLabel("Drag a menu to move it. The menus of the plugin categories come between Workspace and "
+                      "\"?\"; a new category goes after these, by name.")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self.list = QListWidget()
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.addItems(ordered_categories(categories))
+        self.list.model().rowsMoved.connect(lambda *a: setattr(self, "reset", False))
+        lay.addWidget(self.list, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                   | QDialogButtonBox.StandardButton.Reset)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        reset = buttons.button(QDialogButtonBox.StandardButton.Reset)
+        reset.setToolTip("Back to the order of the application: " + ", ".join(DEFAULT_CATEGORY_ORDER))
+        reset.clicked.connect(self.restore_default)
+        lay.addWidget(buttons)
+
+    def shown(self) -> list[str]:
+        return [self.list.item(i).text() for i in range(self.list.count())]
+
+    def restore_default(self) -> None:
+        names = ordered_categories(self.shown(), DEFAULT_CATEGORY_ORDER)
+        self.list.clear()
+        self.list.addItems(names)
+        self.reset = True
+
+    def result_order(self) -> list[str] | None:
+        """The order to store: None after Reset (the default again), else the categories shown, followed by the
+        names stored before that are not installed now (they keep their place for later)."""
+        if self.reset:
+            return None
+        shown = self.shown()
+        lower = {n.lower() for n in shown}
+        return shown + [n for n in self.stored if n.lower() not in lower]
 
 
 class MarkerSelector(QWidget):
