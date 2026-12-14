@@ -139,16 +139,17 @@ def test_default_and_round_trip_parameters(tool, tmp_path):
     tool.lineage.set_selected(["CD3"])
     p = tool.collect_parameters()
     assert p == {"flowbunch_dir": str(tmp_path.resolve()), "file_name_col": None, "cluster_channel": "FlowSOM",
-                 "annotation": "lineage", "lineage": ["B1-A"], "functional": [], "min_cells": 10,
+                 "annotation": "lineage", "transform": False, "lineage": ["B1-A"], "functional": [], "min_cells": 10,
                  "include_unassigned": True, "long_format": "csv"}
     tool.functional.set_selected(["CD4"])
     tool.file_name.setText("sample_id")
     tool.min_cells.setValue(25)
     tool.include_unassigned.setChecked(False)
+    tool.transform.setChecked(True)
     tool.long_format.setCurrentIndex(tool.long_format.findData("xlsx"))
     p = tool.collect_parameters()
     assert p["functional"] == ["R1-A"] and p["file_name_col"] == "sample_id" and p["min_cells"] == 25
-    assert p["include_unassigned"] is False and p["long_format"] == "xlsx"
+    assert p["include_unassigned"] is False and p["long_format"] == "xlsx" and p["transform"] is True
 
     from cytoflowgui.api import ToolContext
     from cytoflowgui.manifest import read_manifest
@@ -165,6 +166,23 @@ def test_a_rerun_with_unknown_values_falls_back_to_the_defaults(tool):
                                   "long_format": "parquet"}) == []
     p = tool.collect_parameters()
     assert p["min_cells"] == 10 and p["long_format"] == "csv" and p["include_unassigned"] is True
+    assert p["transform"] is False
+
+
+def test_the_transformation_row_comes_just_before_the_lineage_markers(tool):
+    form = tool.form
+    row_transform = form.getWidgetPosition(tool.transform)[0]
+    labels = [form.itemAt(r, form.ItemRole.LabelRole) for r in range(form.rowCount())]
+    texts = [item.widget().text() if item and item.widget() and hasattr(item.widget(), "text") else ""
+             for item in labels]
+    assert texts[row_transform] == "Transformation:"
+    assert texts[row_transform + 1].startswith("Lineage markers")
+
+
+def test_the_script_transforms_the_markers_only_when_asked():
+    rmd = (PLUGIN / "script.Rmd").read_text(encoding="utf-8")
+    assert "if (isTRUE(cfg$transform))" in rmd
+    assert rmd.index("fb_marker_values(fb0, markers)") < rmd.index("fb_features(\n")
 
 
 def test_every_parameter_of_the_form_is_used_by_the_script(tool):
