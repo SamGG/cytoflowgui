@@ -97,7 +97,7 @@ class MainWindow(QMainWindow):
         self.tool_menus: list = []                   # one top-level menu per plugin category
         self.help_menu = help_menu = self.menuBar().addMenu("?")
         for text, slot in (("Check for updates…", lambda: self.open_updates()),
-                           ("Check setup…", lambda: SetupDialog(self).exec()),
+                           ("Check setup…", self.check_setup),
                            ("Preferences…", self.open_preferences),
                            ("Plugins", None),
                            ("About", lambda: QMessageBox.about(
@@ -133,17 +133,60 @@ class MainWindow(QMainWindow):
 
     # ---- startup sequence
     def _startup(self):
+        """Not ready (first start: setup never completed or no usable plugin): only a guide to the first steps,
+        which the user takes on their own; no dialog, no workspace, no update check. Ready: reopen the last
+        workspace (else the chooser), then the daily update check."""
         self._report_last_update()
-        fresh = not any(m.error is None for m in discover(plugins_dir()))
-        if fresh:                                  # first run: fetch the tools, then check R
-            self.open_updates()
-            if not self.isVisible():
-                return
-        if str(settings().value("setup/completed", "0")) != "1":
-            SetupDialog(self).exec()
+        if not self.ready():
+            self.show_no_workspace()
+            return
         self.set_workspace(reopen_last(self) or choose_workspace(self))
-        if not fresh:
-            self._background_check()
+        self._background_check()
+
+    @staticmethod
+    def setup_done() -> bool:
+        return str(settings().value("setup/completed", "0")) == "1"
+
+    @staticmethod
+    def plugins_installed() -> bool:
+        return any(m.error is None for m in discover(plugins_dir()))
+
+    def ready(self) -> bool:
+        """The setup was completed once and at least one plugin can be used."""
+        return self.setup_done() and self.plugins_installed()
+
+    def guide_text(self) -> str:
+        """The first steps, those done ticked."""
+        def step(n: int, done: bool, text: str) -> str:
+            mark = "&#10003;" if done else f"{n}."
+            return f"<p>{mark} {text}</p>"
+        return ("<h3>Welcome to cytoflowgui</h3><p>To get started:</p>"
+                + step(1, self.setup_done(), "<b>? &gt; Check setup…</b> finds R, its packages and Pandoc, and "
+                                             "helps install what is missing.")
+                + step(2, self.plugins_installed(), "<b>? &gt; Check for updates…</b> installs the tools "
+                                                    "(plugins).")
+                + step(3, False, "<b>Workspace &gt; New workspace…</b> or <b>Open workspace…</b> to start "
+                                 "working."))
+
+    def show_no_workspace(self):
+        """The central area without a workspace: the guide to the first steps until the app is ready."""
+        if self.ready():
+            label = QLabel("Open or create a workspace (Workspace menu).", alignment=Qt.AlignmentFlag.AlignCenter)
+        else:
+            label = QLabel(self.guide_text(), alignment=Qt.AlignmentFlag.AlignCenter)
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setWordWrap(True)
+            label.setObjectName("first_steps")
+        self.setCentralWidget(label)
+
+    def _refresh_guide(self):
+        """After Check setup or the updates: the guide follows, while no workspace is open."""
+        if self.workspace is None and self.centralWidget().objectName() == "first_steps":
+            self.show_no_workspace()
+
+    def check_setup(self):
+        SetupDialog(self).exec()
+        self._refresh_guide()
 
     def _report_last_update(self):
         f = data_dir() / "last_update.json"
@@ -335,8 +378,7 @@ class MainWindow(QMainWindow):
         self._release_workspace()
         self.workspace = None
         self._tool_name = None
-        self.setCentralWidget(QLabel("Open or create a workspace (Workspace menu).",
-                                     alignment=Qt.AlignmentFlag.AlignCenter))
+        self.show_no_workspace()
         self._refresh_workspace_ui()
 
     def show_workspace_folder(self):
@@ -413,6 +455,7 @@ class MainWindow(QMainWindow):
         if dlg.installed_any:
             self.build_tools_menu()
             self.update_btn.hide()
+        self._refresh_guide()
         if dlg.restart:
             wheel, version = dlg.restart
             if self.runs.running():

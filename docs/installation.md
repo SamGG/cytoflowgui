@@ -41,7 +41,7 @@ Find below the installation steps.
 
 ## 3. First start
 
-* Launch the application, and close/cancel all dialogs in order to access the menu
+* Launch the application: it opens no dialog and shows the first steps below (each one is ticked once done)
 * Open `? / Check setup` => locate the R installation by selecting the `Rscript.exe` file, e.g. `C:/cytoflow/R-4.6.2/bin/Rscript.exe`
 * Open `? / Check for updates`, then follow instructions
 * Installation is finished
