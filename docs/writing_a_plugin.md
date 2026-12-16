@@ -52,6 +52,10 @@ A class derived from `ToolPlugin` (import it from `cytoflowgui.api`):
 | `apply_parameters(p)` | the inverse: fills the form, returns warnings; this enables **Re-run** |
 
 File fields come from `self.input_picker("<param>")`, for a `param` declared in `[[inputs]]`.
+The intro and the form sit in a scroll area (Help and Run stay visible below it), so a long form needs no special
+care: give a table a small minimum height and an `Expanding` size policy, and it takes the spare height of a tall
+window. A drop-down or spin box of the form takes the mouse wheel only once clicked; before, the wheel scrolls the
+form.
 The options of the workspace (**Workspace > Workspace options…**, listed in `services/wsoptions.py`: colour scales
 `mfi_color_scale`, `mfi_color_scaling`, `freq_color_scale`, `freq_color_scaling`, `density_color_scale`,
 `marker_color_scale`, the flag `density_contours` and the list `markers_order`) are given to every run: the core

@@ -35,10 +35,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
-    QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
-    QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from . import API_VERSION
@@ -109,11 +109,24 @@ class ToolPlugin(QWidget):
         row.addStretch(1)
         row.addWidget(self.help_btn)
         row.addWidget(self.run_btn)
+        # the intro and the form scroll when the window is too short for them (else Qt squeezes the rows on top of
+        # each other); Help and Run stay visible below
+        self._content = QWidget()
+        inner = QVBoxLayout(self._content)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.addWidget(self.intro)
+        inner.addLayout(self.form, 1)        # the spare height goes to the form: its rows stay at the top, and an
+                                             # expanding field (a table) grows
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setWidget(self._content)
         lay = QVBoxLayout(self)
-        lay.addWidget(self.intro)
-        lay.addLayout(self.form)
-        lay.addStretch(1)
+        lay.addWidget(self.scroll_area, 1)
         lay.addLayout(row)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)       # wheel over a drop-down: scroll the form (removed with the tool)
 
         self.help_btn.clicked.connect(self._show_help)
         self.run_btn.clicked.connect(self._run)
@@ -261,6 +274,29 @@ class ToolPlugin(QWidget):
                 if level == "warn":
                     out.append(f"{param}: {text}")
         return out
+
+    def sizeHint(self) -> QSize:
+        """The whole form without scrolling, plus the buttons (a scroll area alone hints a small size)."""
+        lay = self.layout()
+        m = lay.contentsMargins()
+        content = self._content.sizeHint()
+        buttons = lay.itemAt(1).sizeHint()
+        bar = self.scroll_area.verticalScrollBar().sizeHint().width()
+        return QSize(max(content.width() + bar, buttons.width()) + m.left() + m.right(),
+                     content.height() + lay.spacing() + buttons.height() + m.top() + m.bottom())
+
+    def eventFilter(self, obj, event) -> bool:
+        """A drop-down or spin box of the form takes the wheel only once clicked: before, the wheel scrolls the
+        form, so scrolling past a table of drop-downs does not change them."""
+        kind = event.type()
+        if kind in (QEvent.Type.Polish, QEvent.Type.Wheel) and isinstance(obj, (QComboBox, QAbstractSpinBox)) \
+                and self._content.isAncestorOf(obj):
+            if kind == QEvent.Type.Polish:
+                obj.setFocusPolicy(Qt.FocusPolicy.StrongFocus)       # else the wheel gives them the focus
+            elif not obj.hasFocus():
+                QApplication.sendEvent(self.scroll_area.viewport(), event)
+                return True
+        return super().eventFilter(obj, event)
 
     def _update_preview(self):
         name = stepid.sanitize_label(self.label_edit.text(), self.manifest.id)

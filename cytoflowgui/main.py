@@ -6,7 +6,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMainWindow, QMenu, QMessageBox, QPushButton
 
@@ -549,6 +549,15 @@ class MainWindow(QMainWindow):
             set_category_order(dlg.result_order())
             self.build_tools_menu()
 
+    def tool_window_size(self, wanted: QSize) -> QSize:
+        """Grow the window to show a whole tool, within the screen: a longer form scrolls."""
+        size = self.size().expandedTo(wanted)
+        screen = self.screen()
+        if screen is not None:
+            frame = self.frameGeometry().size() - self.geometry().size()      # title bar and borders
+            size = size.boundedTo(screen.availableGeometry().size() - frame)
+        return size
+
     def open_tool(self, m):
         if not self.workspace:
             QMessageBox.information(self, "Workspace", "Open or create a workspace first.")
@@ -558,8 +567,10 @@ class MainWindow(QMainWindow):
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Plugin error", f"Cannot load '{m.name}':\n{e}")
             return
+        old = self.centralWidget()
+        around = self.size() - old.size() if old is not None and self.isVisible() else QSize(0, 0)
         self.setCentralWidget(tool)
-        self.resize(self.size().expandedTo(tool.sizeHint()))
+        self.resize(self.tool_window_size(tool.sizeHint() + around))
         self._tool_name = m.name
         self._refresh_workspace_ui()
 
