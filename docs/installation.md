@@ -29,7 +29,7 @@ Find below the installation steps.
 
 ## 2. Install cytoflowgui
 
-* Download the setup program `cytoflowgui-0.15.0-setup.exe` and run it
+* Download the setup program `cytoflowgui-0.16.0-setup.exe` and run it
 * Windows complains because the application is unsigned; go ahead
 * Accept the license
 * Select/set the folder for installation `<root>\cytoflowgui`,which ends up to `C:/cytoflow/cytoflowgui`
